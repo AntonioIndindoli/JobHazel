@@ -5,6 +5,8 @@ import { getDomainFromUrl, normalizeUrl } from "../utils/url.js";
 import { ROLE_KEYWORDS, SECTION_HEADERS, SKILL_PATTERNS } from "./parser.constants.js";
 
 const JOB_SOURCES = [
+  { name: "Work at a Startup", patterns: ["workatastartup.com"] },
+  { name: "Gem", patterns: ["jobs.gem.com"] },
   { name: "LinkedIn", patterns: ["linkedin.com"] },
   { name: "Indeed", patterns: ["indeed.com"] },
   { name: "Greenhouse", patterns: ["greenhouse.io", "boards.greenhouse.io"] },
@@ -707,6 +709,10 @@ function extractByteDanceJobPage(html, sourceUrl) {
 }
 
 export function extractJobPageDataFromHtml(html, sourceUrl) {
+  const startupJobId = workAtAStartupJobId(sourceUrl);
+  if (startupJobId) return extractWorkAtAStartupJobPage(html, startupJobId) ?? { pageTitle: null, rawText: "", structured: null };
+  const gem = extractGemJobPage(html, sourceUrl);
+  if (gem) return gem;
   const byteDance = extractByteDanceJobPage(html, sourceUrl);
   if (byteDance) return byteDance;
   if (byteDanceJobIdFromUrl(sourceUrl)) return { pageTitle: null, rawText: "", structured: null };
@@ -753,6 +759,67 @@ export function extractJobPageDataFromHtml(html, sourceUrl) {
     pageTitle,
     rawText,
     structured,
+  };
+}
+
+function workAtAStartupJobId(sourceUrl) {
+  try {
+    const url = new URL(sourceUrl);
+    return /^(?:www\.)?workatastartup\.com$/i.test(url.hostname) ? url.pathname.match(/^\/jobs\/(\d+)\/?$/)?.[1] : null;
+  } catch { return null; }
+}
+
+function extractWorkAtAStartupJobPage(html, jobId) {
+  for (const tag of String(html ?? "").matchAll(/<[a-z][^>]*\bdata-page\s*=\s*["'][^>]*>/gi)) {
+    try {
+      const { props } = JSON.parse(parseTagAttributes(tag[0])["data-page"]);
+      const job = props?.job;
+      if (String(job?.id) !== jobId || typeof job.title !== "string" || typeof job.descriptionHtml !== "string") continue;
+      const title = cleanCandidate(job.title);
+      const company = cleanCandidate(props.company?.name);
+      const location = cleanCandidate(job.location);
+      const salary = cleanCandidate(job.salaryRange);
+      const description = [job.descriptionHtml, job.interviewProcessHtml].filter((value) => typeof value === "string").map(stripHtmlToText).join("\n\n");
+      if (!title || !company || !description) continue;
+      return {
+        pageTitle: title,
+        rawText: [`Job title: ${title}`, `Company: ${company}`, location && `Location: ${location}`, salary && `Salary: ${salary}`, description].filter(Boolean).join("\n"),
+        structured: { title, company, location, salary, description },
+      };
+    } catch { /* Ignore malformed or unrelated page payloads. */ }
+  }
+  return null;
+}
+
+function extractGemJobPage(html, sourceUrl) {
+  try { if (new URL(sourceUrl).hostname !== "jobs.gem.com") return null; } catch { return null; }
+  // Match component names, not the generated CSS suffix. Balance nested divs
+  // so every description section survives without collecting the application form.
+  const content = String(html ?? "").replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+  function sections(component) {
+    const matches = [];
+    for (const match of content.matchAll(/<div\b[^>]*>/gi)) {
+      const classes = parseTagAttributes(match[0]).class ?? "";
+      if (!classes.split(/\s+/).some((name) => name.startsWith(`${component}-`))) continue;
+      const start = match.index + match[0].length;
+      let depth = 1;
+      for (const tag of content.slice(start).matchAll(/<\/?div\b[^>]*>/gi)) {
+        depth += /^<\//.test(tag[0]) ? -1 : 1;
+        if (!depth) { matches.push(content.slice(start, start + tag.index)); break; }
+      }
+    }
+    return matches;
+  }
+  const title = sections("jobPostingHeader").map(stripHtmlToText).find((value) => value && !/View all jobs/i.test(value));
+  const description = sections("typography").map(stripHtmlToText).filter(Boolean).join("\n\n");
+  if (!title || description.length < 40) return null;
+  const structuredJob = extractStructuredJobPayload(content);
+  const company = structuredJob?.company ?? cleanCompanyName(description.match(/(?:^|\n)\s*([A-Z][\w& .-]{1,60})[’']s mission\b/)?.[1]);
+  const location = sections("iconLabel").map(stripHtmlToText)[0] ?? structuredJob?.location;
+  return {
+    pageTitle: title,
+    rawText: [`Job title: ${title}`, company && `Company: ${company}`, location && `Location: ${location}`, description].filter(Boolean).join("\n"),
+    structured: { title, company, location, description },
   };
 }
 

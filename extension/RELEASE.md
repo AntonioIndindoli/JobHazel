@@ -1,5 +1,17 @@
 # Extension release checklist
 
+## LinkedIn capture diagnostics in 0.1.8
+
+The supplied Nord Resume posting (4478079986, 3D Software Junior Developer) already extracts with the current reader. The LinkedIn extraction branch also succeeded on the authenticated live search-results page on October 15, 2026, producing the matching title, Nord Resume company header, Santa Clara County location, Hybrid/Contract insights, and 7,501 characters of capture text. This was read-only page extraction in the in-app browser, not a save through the installed Chrome extension. The reported generic error in that installed extension remains unreproduced; do not claim this release fixes an established extraction defect.
+
+Added the supplied posting as a sanitized regression fixture, including its Apply link to a different job ID, and verified it through the backend parser without fetching LinkedIn. All 65 extension tests and all three capture-to-parser fixtures pass. The side panel now displays its loaded version and capture failures report the specific rejection condition. Both build folders and the production ZIP are rebuilt. Confirm the user is running 0.1.8 from the intended directory, then use the new failure detail and failing URL to resolve any remaining runtime discrepancy.
+
+## Greenhouse autofill fix in 0.1.7
+
+The supplied Lodestar Greenhouse application exposed a bug in 0.1.6: the phone widget's country-search input caused the entire application form to be excluded. Autofill now excludes explicit search regions and search inputs individually, allowing the surrounding contact fields to be filled.
+
+A reduced fixture from the supplied HTML verifies first name, last name, email, phone, LinkedIn, and website with both open and closed country pickers. Existing answers are preserved and file uploads, custom dropdowns, and screening questions remain untouched. All 63 extension tests and type checking pass. This verifies the supplied DOM, not a live submitted Greenhouse application. Reload the rebuilt extension and confirm version 0.1.7 before retrying.
+
 ## Application autofill in 0.1.6
 
 The side panel now stores an editable contact profile per account and API environment in Chrome local storage. **Save details & autofill page** fills visible blank supported fields in the active tab, including accessible frames and open shadow roots, and reports counts. Existing answers are preserved. File uploads, screening questions, custom dropdowns, and submission remain manual. The profile can be cleared locally; signing out hides it and clears the displayed fields. Autofill needs no new permissions or backend changes.

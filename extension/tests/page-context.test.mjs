@@ -7,6 +7,9 @@ import { buildJobCapture } from "../dist/development/capture.js";
 
 const fixture = await readFile(new URL("./fixtures/linkedin.html", import.meta.url), "utf8");
 const sduiFixture = await readFile(new URL("./fixtures/linkedin-sdui.html", import.meta.url), "utf8");
+const nordFixture = await readFile(new URL("./fixtures/linkedin-nord-resume.html", import.meta.url), "utf8");
+const standaloneFixture = await readFile(new URL("./fixtures/linkedin-standalone.html", import.meta.url), "utf8");
+const standaloneUrl = "https://www.linkedin.com/jobs/view/4458690570/";
 const careerTakesFixture = await readFile(new URL("./fixtures/careertakes.html", import.meta.url), "utf8");
 const byteDanceFixture = await readFile(new URL("./fixtures/bytedance.html", import.meta.url), "utf8");
 const byteDanceUrl = "https://joinbytedance.com/search/7174177312325126413";
@@ -348,4 +351,74 @@ test("SDUI capture excludes company marketing and hidden old panels", async () =
     assert.equal(context.pageTitle, "Software Engineer, New Grad");
     assert.doesNotMatch(context.rawText, /Hidden old description|company marketing sentinel/);
   } finally { dom.window.close(); }
+});
+
+test("supplied Nord Resume DOM captures its posting, not the different job behind Apply", async () => {
+  const dom = page(nordFixture, "https://www.linkedin.com/jobs/search-results/?keywords=developer&currentJobId=4478079986");
+  try {
+    assert.ok(dom.window.document.querySelector('a[href="/jobs/view/4458690570/"]'));
+    const context = await capture(dom, 500);
+    assert.equal(context.pageTitle, "3D Software Junior Developer");
+    assert.equal(context.sourceUrl, "https://www.linkedin.com/jobs/view/4478079986/");
+    assert.match(context.rawText, /Company: Nord Resume\nLocation: Santa Clara County, CA\nHybrid\nContract/);
+    assert.match(context.rawText, /Experience with C\+\+/);
+    assert.match(context.rawText, /Experience with Machine Learning and LLM applications/);
+    assert.match(context.rawText, /Fraud Recruitment Disclaimer/);
+    assert.doesNotMatch(context.rawText, /Wrong Employer|Sales Manager|Did you finish applying|Your profile and resume|Reactivate Premium/);
+    assert.deepEqual(buildJobCapture(context, "nord-job").warnings, []);
+  } finally { dom.window.close(); }
+});
+
+test("standalone SDUI reads the plain paragraph title, header insights, and complete job section", async () => {
+  const dom = page(standaloneFixture, standaloneUrl);
+  try {
+    assert.equal(dom.window.document.querySelector("h1"), null);
+    const context = await capture(dom, 500);
+    assert.equal(context.pageTitle, "3D Software Junior Developer");
+    assert.equal(context.sourceUrl, standaloneUrl);
+    assert.match(context.rawText, /Company: Anatomage Inc\.\nLocation: Santa Clara County, CA\n\$80K\/yr - \$100K\/yr \+ Bonus\nHybrid\nFull-time/);
+    assert.match(context.rawText, /Experience with Machine Learning and LLM applications/);
+    assert.match(context.rawText, /2\+ years of work experience with C\+\+/);
+    assert.doesNotMatch(context.rawText, /Wrong Job|Wrong Employer|sentinel|Application submitted|Reactivate Premium|… more/);
+    assert.deepEqual(buildJobCapture(context, "standalone-job").warnings, []);
+  } finally { dom.window.close(); }
+});
+
+test("standalone SDUI rejects incomplete or stale headers without using salary links or related jobs as titles", async () => {
+  for (const state of ["title", "company", "location", "hidden", "busy", "description", "insights", "url"]) {
+    const dom = page(standaloneFixture, state === "url" ? "https://www.linkedin.com/jobs/view/999/" : standaloneUrl);
+    try {
+      const doc = dom.window.document;
+      const title = doc.querySelector('[aria-label="Verified job"]').closest("p");
+      if (state === "title") title.remove();
+      if (state === "company") for (const link of doc.querySelectorAll('a[href*="/company/"]')) link.remove();
+      if (state === "location") [...doc.querySelectorAll("p")].find(p => p.textContent.startsWith("Santa Clara County")).remove();
+      if (state === "hidden") title.hidden = true;
+      if (state === "busy") title.parentElement.setAttribute("aria-busy", "true");
+      if (state === "description") doc.querySelector('[id^="JobDetails_AboutTheJob_"]').id = "JobDetails_AboutTheJob_999";
+      if (state === "insights") for (const link of doc.querySelectorAll('a[href*="/jobs/view/"]')) link.href = "/jobs/view/999/";
+      const context = await capture(dom);
+      assert.match(context.error, /selected job details/, state);
+      assert.equal(context.rawText, undefined, state);
+    } finally { dom.window.close(); }
+  }
+});
+
+test("LinkedIn errors explain whether details are missing, unrendered, mismatched, busy, or missing a header", async () => {
+  for (const [state, expected] of [
+    ["missing", /No supported job description/], ["hidden", /not rendered/],
+    ["mismatch", /different jobs/], ["busy", /still marked as loading/], ["header", /matching job title and company/],
+  ]) {
+    const dom = page(state === "missing" ? "<main>Jobs</main>" : nordFixture,
+      `https://www.linkedin.com/jobs/search-results/?currentJobId=${state === "mismatch" ? "999" : "4478079986"}`);
+    try {
+      const panel = dom.window.document.querySelector('[data-sdui-screen]');
+      if (state === "hidden") panel.hidden = true;
+      if (state === "busy") panel.setAttribute("aria-busy", "true");
+      if (state === "header") for (const link of panel.querySelectorAll('a[href*="/company/"]')) link.remove();
+      const context = await capture(dom);
+      assert.match(context.error, expected, state);
+      assert.equal(context.rawText, undefined);
+    } finally { dom.window.close(); }
+  }
 });

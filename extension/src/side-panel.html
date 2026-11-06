@@ -7,8 +7,17 @@
     <link rel="stylesheet" href="side-panel.css">
   </head>
   <body>
-    <header class="brand"><img src="icons/icon.png" alt=""><div><strong>JobHazel</strong><span>Save jobs and autofill applications</span><span id="environment-label"></span></div></header>
+    <header class="panel-header">
+      <div class="brand"><img src="icons/icon.png" alt=""><div><strong>JobHazel</strong><span>Save jobs and autofill applications</span><span id="environment-label"></span></div></div>
+      <div class="workflow-tabs" role="tablist" aria-label="Extension tools">
+        <button id="autofill-tab" class="workflow-tab" type="button" role="tab" aria-selected="true" aria-controls="autofill-panel">Autofill</button>
+        <button id="extract-tab" class="workflow-tab" type="button" role="tab" aria-selected="false" aria-controls="extract-panel" tabindex="-1">Parse / Extract</button>
+      </div>
+    </header>
     <main>
+      <div id="account-bar" class="account-bar hidden"><span id="account-email"></span><button id="sign-out" class="text-button" type="button">Sign out</button></div>
+      <p id="account-error" class="error hidden" role="alert"></p>
+      <section id="autofill-panel" role="tabpanel" aria-labelledby="autofill-tab" tabindex="0" class="hidden">
       <section id="autofill-card" class="card hidden" aria-labelledby="autofill-heading">
         <p class="eyebrow">APPLY FASTER</p><h1 id="autofill-heading">Autofill application</h1>
         <p class="muted">Fill blank contact fields on the current page. Review your answers before submitting.</p>
@@ -25,7 +34,7 @@
               <div class="grid"><label>Postal code<input id="autofill-postalCode" autocomplete="postal-code" maxlength="500"></label><label>Country<input id="autofill-country" autocomplete="country-name" maxlength="500"></label></div>
               <label>LinkedIn URL<input id="autofill-linkedin" type="url" placeholder="https://www.linkedin.com/in/you" maxlength="500"></label>
               <label>Website / portfolio URL<input id="autofill-website" type="url" placeholder="https://" maxlength="500"></label>
-              <p class="muted">Saved in this browser for your account when you autofill. Resume uploads, screening questions, and custom dropdowns need manual input.</p>
+              <p class="muted">Saved in this browser for your account when you autofill. Supports contact fields and compatible country, state, and city dropdowns. Resume uploads and screening questions need manual input.</p>
               <button id="autofill-clear" class="text-button" type="button">Clear saved autofill details</button>
             </div>
           </details>
@@ -33,10 +42,11 @@
           <p id="autofill-status" role="status" aria-live="polite"></p>
         </form>
       </section>
+      </section>
       <section id="loading-view" class="card"><p>Loading JobHazel…</p></section>
       <section id="login-view" class="card hidden">
         <h1>Connect your account</h1>
-        <p class="muted">Sign in before capturing and saving job postings.</p>
+        <p class="muted">Sign in to autofill applications and extract job details.</p>
         <form id="login-form">
           <label>Email<input id="email" type="email" autocomplete="username" required></label>
           <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
@@ -45,13 +55,12 @@
         </form>
         <button id="create-account" class="text-button" type="button">Create an account on JobHazel</button>
       </section>
+      <section id="extract-panel" role="tabpanel" aria-labelledby="extract-tab" tabindex="0" class="hidden">
       <section id="ready-view" class="card hidden">
-        <div class="account-row"><div><strong id="account-email"></strong></div><button id="sign-out" class="text-button" type="button">Sign out</button></div>
-        <div class="empty-state"><h1>Capture a job</h1><p>On LinkedIn, select a job to open its details. On other sites, optionally select the description. Then capture the current posting.</p><button id="capture-job" class="primary" type="button">Capture current job</button><p id="capture-error" class="error hidden" role="alert"></p></div>
+        <div class="empty-state"><p class="eyebrow">SAVE YOUR NEXT OPPORTUNITY</p><h1>Extract job details</h1><p>Turn the current job posting into a draft you can review and save.</p><p class="muted">On LinkedIn, open a job’s details. On other sites, you can select the description before capturing.</p><button id="capture-job" class="primary" type="button">Capture current job</button><p id="capture-error" class="error hidden" role="alert"></p></div>
       </section>
       <section id="working-view" class="card hidden"><div class="spinner"></div><h1>Creating your draft</h1><p class="muted">JobHazel is reading the captured posting.</p></section>
       <section id="review-view" class="hidden">
-        <div class="account-bar"><span id="review-account"></span><button id="review-sign-out" class="text-button" type="button">Sign out</button></div>
         <form id="review-form" class="card review-card">
           <p class="eyebrow">REVIEW DRAFT</p><h1>Confirm the job details</h1>
           <div id="confidence" class="confidence hidden"></div>
@@ -78,6 +87,7 @@
         <div class="success-mark">✓</div><p class="eyebrow">APPLICATION SAVED</p><h1 id="saved-title"></h1><p id="saved-company" class="muted"></p>
         <button id="open-jobhazel" class="primary" type="button">Open in JobHazel</button>
         <button id="capture-another" class="secondary" type="button">Capture another job</button>
+      </section>
       </section>
     </main>
     <script type="module" src="side-panel.js"></script>

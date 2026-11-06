@@ -1,29 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { JSDOM } from "jsdom";
 
-// Minimal DOM surface used by the panel; element/HTML coverage lives in side-panel.test.
-const nodes = new Map();
+const html = await readFile(new URL("../dist/production/side-panel.html", import.meta.url), "utf8");
+const dom = new JSDOM(html);
 function node(id) {
-  if (nodes.has(id)) return nodes.get(id);
-  const classes = new Set();
-  const listeners = new Map();
-  const value = {
-    value: "", checked: false, disabled: false, textContent: "", dataset: {}, className: "",
-    classList: {
-      toggle(name, force) { if (force) classes.add(name); else classes.delete(name); },
-      remove(name) { classes.delete(name); },
-      add(name) { classes.add(name); },
-      contains(name) { return classes.has(name); },
-    },
-    addEventListener(type, listener) { listeners.set(type, listener); },
-    querySelector() { return node(`${id}-submit`); },
-    replaceChildren(...children) { value.children = children; value.value = children[0]?.value ?? ""; },
-    dispatch(type) { listeners.get(type)?.({ preventDefault() {}, currentTarget: value }); },
-  };
-  nodes.set(id, value);
+  const value = id.endsWith("-form-submit")
+    ? dom.window.document.querySelector(`#${id.slice(0, -7)} button[type="submit"]`)
+    : dom.window.document.getElementById(id);
+  assert.ok(value, `Missing element ${id}`);
+  value.dispatch = (type) => value.dispatchEvent(new dom.window.Event(type, { bubbles: true, cancelable: true }));
   return value;
 }
-globalThis.document = { getElementById: node, createElement: () => ({ value: "", textContent: "" }) };
+globalThis.document = dom.window.document;
 const captures = {};
 const sessions = {};
 let storageListener;
@@ -45,7 +35,7 @@ globalThis.chrome = {
   },
   tabs: { create: async () => ({}) },
   windows: { getCurrent: async () => ({ id: 7 }) },
-  runtime: { sendMessage: async (message) => {
+  runtime: { getManifest: () => ({ version: "0.1.8" }), sendMessage: async (message) => {
     assert.equal(message.windowId, 7);
     return { ok: true };
   } },
@@ -108,10 +98,26 @@ async function settle(predicate) {
 function visible(view) { return !node(`${view}-view`).classList.contains("hidden"); }
 
 test("production panel keeps retry controls, serializes capture/save, and recovers expired sessions", async () => {
-  const firstKey = addCapture("123e4567-e89b-42d3-a456-426614174000");
   await import("../dist/production/side-panel.js");
+  await settle(() => visible("ready") && !node("autofill-current").disabled);
+  assert.equal(node("autofill-panel").classList.contains("hidden"), false);
+  assert.equal(node("extract-panel").classList.contains("hidden"), true);
+  assert.equal(node("account-bar").classList.contains("hidden"), false);
+  node("autofill-city").value = "Seattle";
+  node("extract-tab").dispatch("click");
+  assert.equal(node("extract-panel").classList.contains("hidden"), false);
+  assert.equal(node("autofill-panel").classList.contains("hidden"), true);
+  node("extract-tab").dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+  assert.equal(document.activeElement, node("autofill-tab"));
+  assert.equal(node("autofill-tab").getAttribute("aria-selected"), "true");
+  assert.equal(node("extract-tab").tabIndex, -1);
+  assert.equal(node("autofill-city").value, "Seattle");
+  const firstKey = addCapture("123e4567-e89b-42d3-a456-426614174000");
+  storageListener({ [firstKey]: { newValue: captures[firstKey] } }, "session");
   await settle(() => visible("ready") && node("capture-error").textContent);
+  assert.equal(node("extract-tab").getAttribute("aria-selected"), "true", "Incoming captures open Parse / Extract");
   assert.match(node("environment-label").textContent, /jobhazel.com/);
+  assert.match(node("environment-label").textContent, /v0\.1\.8/);
   assert.match(node("capture-error").textContent, /connection/);
 
   failDraft = false;
@@ -129,10 +135,17 @@ test("production panel keeps retry controls, serializes capture/save, and recove
   await settle(() => visible("review") && !node("resumeVersionId").disabled);
   assert.match(node("resume-error").textContent, /connection/);
   assert.equal(node("title").value, "Engineer");
+  node("notes").value = "Keep this draft while autofilling";
+  node("autofill-tab").dispatch("click");
+  assert.equal(node("extract-panel").classList.contains("hidden"), true);
+  assert.equal(node("autofill-city").value, "Seattle");
+  node("extract-tab").dispatch("click");
+  assert.equal(node("notes").value, "Keep this draft while autofilling");
+  assert.equal(visible("review"), true);
   failResumes = false;
   node("retry-resumes").dispatch("click");
   await settle(() => !node("resumeVersionId").disabled && !node("resume-error").textContent);
-  assert.deepEqual(node("resumeVersionId").children.map((option) => option.value), ["", "resume-ready"]);
+  assert.deepEqual(Array.from(node("resumeVersionId").children, (option) => option.value), ["", "resume-ready"]);
   node("resumeVersionId").value = "resume-ready";
   node("review-form").dispatch("submit");
   node("review-form").dispatch("submit");
@@ -152,6 +165,11 @@ test("production panel keeps retry controls, serializes capture/save, and recove
     ? Promise.resolve(Response.json({ message: "expired" }, { status: 401 })) : originalFetch(url, init);
   node("review-form").dispatch("submit");
   await settle(() => visible("login"));
+  node("autofill-tab").dispatch("click");
+  assert.equal(visible("login"), true);
+  assert.equal(node("account-bar").classList.contains("hidden"), true);
+  assert.equal(node("autofill-panel").classList.contains("hidden"), true);
+  assert.equal(node("extract-panel").classList.contains("hidden"), true);
   assert.ok(captures[secondKey]);
   assert.match(node("login-error").textContent, /session expired/);
   await settle(() => !node("review-form-submit").disabled);

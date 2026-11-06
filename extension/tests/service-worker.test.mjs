@@ -13,6 +13,7 @@ let emptyInjection = false;
 let pageContextError = null;
 let permissionCalls = 0;
 let lastInjection;
+let waitForAutofill;
 const injectedTabIds = [];
 
 globalThis.setTimeout = () => 0;
@@ -50,10 +51,13 @@ globalThis.chrome = {
       if (target.tabId === 43) throw new Error("Cannot access a chrome:// URL");
       if (scriptError) throw scriptError;
       if (emptyInjection) return [];
-      if (request.func.name === "fillApplication") return [
+      if (request.func.name === "fillApplication") {
+        if (waitForAutofill) await waitForAutofill;
+        return [
         { result: { filled: 2, preserved: 1, missing: 0 } },
         { result: { filled: 1, preserved: 0, missing: 1 } },
-      ];
+        ];
+      }
       if (pageContextError) return [{ result: { error: pageContextError } }];
       return [{ result: {
         sourceUrl: target.tabId === activeTab?.id ? activeTab.url : "https://jobs.example.com/role/7",
@@ -79,6 +83,7 @@ beforeEach(() => {
   permissionCalls = 0;
   injectedTabIds.length = 0;
   openedPanelTabId = undefined;
+  waitForAutofill = undefined;
 });
 
 test("toolbar capture opens the side panel and never creates a browser tab", async () => {
@@ -217,4 +222,20 @@ test("autofill rejects page senders and unsupported URLs and reports access fail
   assert.match((await sendAutofill()).message, /Site access/);
   scriptError = null; emptyInjection = true;
   assert.match((await sendAutofill()).message, /still loading/);
+});
+
+test("autofill serializes writes on a tab and releases the guard after completion or failure", async () => {
+  let release;
+  waitForAutofill = new Promise((resolve) => { release = resolve; });
+  const first = sendAutofill();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match((await sendAutofill()).message, /already running/);
+  assert.equal(injectedTabIds.length, 1);
+  release();
+  assert.equal((await first).ok, true);
+  waitForAutofill = undefined;
+  scriptError = new Error("Missing host permission");
+  assert.equal((await sendAutofill()).ok, false);
+  scriptError = null;
+  assert.equal((await sendAutofill()).ok, true);
 });

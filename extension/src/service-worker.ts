@@ -11,6 +11,7 @@ import { readPageContext, type PageContextResult } from "./page-context.js";
 import { fillApplication, normalizeProfile } from "./autofill.js";
 
 const FEEDBACK_DURATION_MS = 8_000;
+const autofillTabs = new Set<number>();
 
 async function pruneCaptureStorage(now = Date.now(), slotsToReserve = 0): Promise<void> {
   const allValues = await chrome.storage.session.get(null);
@@ -103,9 +104,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (typeof tab?.id !== "number" || (tab.url && !/^https?:\/\//i.test(tab.url))) {
         return { ok: false, message: "Open a job application on an HTTP or HTTPS page and try again." };
       }
-      const results = await chrome.scripting.executeScript({
-        target: { tabId: tab.id, allFrames: true }, func: fillApplication, args: [normalizeProfile(message.profile)],
-      });
+      if (autofillTabs.has(tab.id)) return { ok: false, message: "Autofill is already running on this page. Wait for it to finish, then retry." };
+      autofillTabs.add(tab.id);
+      let results: chrome.scripting.InjectionResult<Awaited<ReturnType<typeof fillApplication>>>[];
+      try {
+        results = await chrome.scripting.executeScript({
+          target: { tabId: tab.id, allFrames: true }, func: fillApplication, args: [normalizeProfile(message.profile)],
+        });
+      } finally { autofillTabs.delete(tab.id); }
       if (!results.some((frame) => frame.result)) return { ok: false, message: "The page is still loading. Try autofill again." };
       const result = results.reduce((total, frame) => ({
         filled: total.filled + (frame.result?.filled ?? 0),

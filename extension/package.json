@@ -1,6 +1,6 @@
 {
   "name": "jobhazel-extension",
-  "version": "0.1.6",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,6 +16,7 @@
     "verify:careertakes": "node scripts/verify-careertakes-parser.mjs",
     "verify:bytedance": "node scripts/verify-bytedance-parser.mjs",
     "verify:local": "node scripts/verify-local-workflow.mjs",
+    "verify:autofill": "npm run build && node scripts/verify-autofill-browser.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

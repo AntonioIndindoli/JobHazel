@@ -125,9 +125,9 @@ export function ContactsView({ applications, contacts, createRequest, onSave, on
                 />
 
                     <BulkActions selection={bulk} count={sortedContacts.length} noun="contacts" onApply={onBulkApply} fields={[{ key: "relationship", label: "Relationship", options: CONTACT_RELATIONSHIPS.map(relationship => ({ value: relationship, label: CONTACT_RELATIONSHIP_LABELS[relationship] })) }]} />
-                {sortedContacts.length ? sortedContacts.map((contact) => <BulkRow key={contact.id} selection={bulk} id={contact.id} label={contact.name}><button type="button" className={selected?.id === contact.id ? "contact-row active" : "contact-row"} onClick={() => openMobileDetail(contact.id)}>
+                {sortedContacts.length ? <div className="application-list" role="list">{sortedContacts.map((contact) => <BulkRow key={contact.id} selection={bulk} id={contact.id} label={contact.name}><button type="button" className={selected?.id === contact.id ? "contact-row active" : "contact-row"} onClick={() => openMobileDetail(contact.id)}>
                     <span className="contact-avatar">{initials(contact.name)}</span><span className="contact-row-copy"><strong>{contact.name}</strong><span>{contact.role || CONTACT_RELATIONSHIP_LABELS[contact.relationship]}</span><small>{contact.companyName || "No company linked"}</small></span><AppIcon name="arrow-right" size={17} />
-                </button></BulkRow>) : (
+                </button></BulkRow>)}</div> : (
                     <div className="applications-empty application-list-empty">
                         <span className="empty-illustration">
                             <AppIcon name="contacts" size={31} />

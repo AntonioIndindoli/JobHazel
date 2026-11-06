@@ -19,6 +19,9 @@ import {
 
 type View = "loading" | "login" | "ready" | "working" | "review" | "saved";
 const views: View[] = ["loading", "login", "ready", "working", "review", "saved"];
+type Workflow = "autofill" | "extract";
+const workflows: Workflow[] = ["autofill", "extract"];
+let activeWorkflow: Workflow = "autofill";
 let session: ExtensionSession | null = null;
 let draft: DraftResult | null = null;
 let activeCaptureKey: string | null = null;
@@ -35,10 +38,28 @@ function element<T extends HTMLElement>(id: string): T {
   return value as T;
 }
 
+function renderWorkflow(): void {
+  const connected = !!session && currentView !== "login" && currentView !== "loading";
+  for (const workflow of workflows) {
+    const selected = activeWorkflow === workflow;
+    const tab = element<HTMLButtonElement>(`${workflow}-tab`);
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    element(`${workflow}-panel`).classList.toggle("hidden", !connected || !selected);
+  }
+  element("account-bar").classList.toggle("hidden", !connected);
+}
+
+function selectWorkflow(workflow: Workflow): void {
+  activeWorkflow = workflow;
+  renderWorkflow();
+}
+
 function show(view: View): void {
   currentView = view;
   for (const name of views) element(`${name}-view`).classList.toggle("hidden", name !== view);
   updateAutofillUser(session?.user ?? null);
+  renderWorkflow();
 }
 
 function setError(id: string, message = ""): void {
@@ -74,7 +95,6 @@ function todayDateInput(now = new Date()): string {
 function renderAccount(): void {
   const email = session?.user.email ?? "";
   element("account-email").textContent = email;
-  element("review-account").textContent = email;
 }
 
 function latestCapture(values: Record<string, unknown>): { key: string; record: StoredCapture } | null {
@@ -106,6 +126,7 @@ async function processLatestCapture(): Promise<void> {
     if (queuedCaptureKey === pending.key) queuedCaptureKey = null;
     processingCaptureId = pending.record.capture.captureId;
     activeCaptureKey = pending.key;
+    selectWorkflow("extract");
     show("working");
     const response = await createDraft(session, pending.record.capture);
     session = response.session;
@@ -210,12 +231,13 @@ async function loadResumeOptions(): Promise<void> {
 
 async function signOut(): Promise<void> {
   if (saving || captureInFlight || resumesLoading) return;
+  setError("account-error");
   try {
     if (session) await logout(session);
     session = null; draft = null; activeCaptureKey = null; processingCaptureId = null;
     show("login");
   } catch (error) {
-    setError(currentView === "review" ? "review-error" : "capture-error", error instanceof Error ? error.message : "Sign out failed. Please retry.");
+    setError("account-error", error instanceof Error ? error.message : "Sign out failed. Please retry.");
   }
 }
 
@@ -246,7 +268,8 @@ async function captureActiveJob(button: HTMLButtonElement): Promise<void> {
 
 async function initialize(): Promise<void> {
   element("environment-label").textContent = BUILD_ENV === "development"
-    ? `Development · ${API_URL}` : "Connected to jobhazel.com";
+    ? `Development · ${API_URL} · v${chrome.runtime.getManifest().version}`
+    : `Connected to jobhazel.com · v${chrome.runtime.getManifest().version}`;
   session = await readSession();
   if (session) {
     try { session = await refresh(session); }
@@ -329,7 +352,6 @@ element("retry-resumes").addEventListener("click", () => {
     }
   });
 });
-element("review-sign-out").addEventListener("click", () => void signOut());
 element("create-account").addEventListener("click", () => void chrome.tabs.create({ url: APP_URL }));
 element("open-jobhazel").addEventListener("click", () => void chrome.tabs.create({ url: APP_URL }));
 element("capture-job").addEventListener("click", (event) => void captureActiveJob(event.currentTarget as HTMLButtonElement));
@@ -354,6 +376,22 @@ chrome.storage.onChanged.addListener((changes, area) => {
   // Saving/removing a capture must not trigger this transition.
   processQueuedCapture();
 });
+
+for (const [index, workflow] of workflows.entries()) {
+  const tab = element<HTMLButtonElement>(`${workflow}-tab`);
+  tab.addEventListener("click", () => selectWorkflow(workflow));
+  tab.addEventListener("keydown", (event) => {
+    let next: Workflow;
+    if (event.key === "ArrowRight") next = workflows[(index + 1) % workflows.length];
+    else if (event.key === "ArrowLeft") next = workflows[(index + workflows.length - 1) % workflows.length];
+    else if (event.key === "Home") next = workflows[0];
+    else if (event.key === "End") next = workflows[workflows.length - 1];
+    else return;
+    event.preventDefault();
+    selectWorkflow(next);
+    element(`${next}-tab`).focus();
+  });
+}
 
 const updateAutofillUser = setupAutofillPanel();
 void initialize();

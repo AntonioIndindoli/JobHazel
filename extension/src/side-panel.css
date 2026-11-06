@@ -14,13 +14,19 @@ body {
     min-width: 320px;
 }
 
+.panel-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    border-bottom: 1px solid #dce6d8;
+    background: #fff;
+}
+
 .brand {
     display: flex;
     align-items: center;
     gap: 11px;
     padding: 18px 20px;
-    border-bottom: 1px solid #dce6d8;
-    background: #fff;
 }
 
 .brand img {
@@ -47,6 +53,41 @@ main {
     padding: 16px;
 }
 
+.workflow-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin: 0 16px 14px;
+    padding: 4px;
+    border: 1px solid #dce6d8;
+    border-radius: 12px;
+    background: #f4f7f1;
+}
+
+.workflow-tab {
+    min-height: 42px;
+    padding: 10px 8px;
+    color: #637269;
+    background: transparent;
+}
+
+.workflow-tab:hover {
+    color: #294233;
+    background: #e9f0e4;
+}
+
+.workflow-tab[aria-selected="true"] {
+    color: #fff;
+    background: #356b29;
+    box-shadow: 0 2px 5px rgba(27, 58, 36, .12);
+}
+
+button:focus-visible,
+[role="tabpanel"]:focus-visible {
+    outline: 2px solid #608d46;
+    outline-offset: 3px;
+}
+
 .card {
     padding: 20px;
     border: 1px solid #dce6d8;
@@ -59,7 +100,6 @@ main {
     display: none !important;
 }
 
-#autofill-card { margin-bottom: 16px; }
 #autofill-card summary { cursor: pointer; font-weight: 700; }
 .autofill-fields { display: grid; gap: 12px; margin-top: 14px; }
 #autofill-status:empty { display: none; }
@@ -202,7 +242,6 @@ button:disabled {
     width: auto;
 }
 
-.account-row,
 .account-bar {
     display: flex;
     align-items: center;
@@ -210,11 +249,16 @@ button:disabled {
     gap: 12px;
 }
 
-.account-row strong {
+.account-bar span {
     display: block;
-    max-width: 210px;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-bar button {
+    flex-shrink: 0;
 }
 
 .account-bar {
@@ -224,7 +268,7 @@ button:disabled {
 }
 
 .empty-state {
-    padding: 42px 4px 28px;
+    padding: 20px 0;
     text-align: center;
 }
 
@@ -281,7 +325,7 @@ button:disabled {
 
 .grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
 }
 

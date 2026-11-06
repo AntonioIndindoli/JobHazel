@@ -37,7 +37,9 @@ test("panel seeds account details, persists edits, fills active page, isolates a
   assert.equal(messages[0].type, "jobhazel.autofill.active");
   assert.equal(messages[0].windowId, 9);
   assert.equal(messages[0].profile.firstName, "Hazel");
-  assert.match(node("autofill-status").textContent, /Filled 3 fields.*2 existing answers kept.*1 fields need manual input/);
+  assert.match(node("autofill-status").textContent, /Filled 3 fields.*2 existing answers kept.*1 field needs manual input/);
+  assert.equal(node("autofill-form").hasAttribute("aria-busy"), false);
+  assert.equal(node("autofill-current").textContent, "Save details & autofill page");
   assert.equal(Object.keys(stored).length, 1);
   failure = true; submit(); await tick();
   assert.match(node("autofill-status").textContent, /Page access blocked/);

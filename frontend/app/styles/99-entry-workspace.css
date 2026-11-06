@@ -362,6 +362,63 @@
 }
 
 /* Collection pages meet the header and viewport edges; pane padding stays internal. */
+.dashboard-shell:is(.collection-workspace, .view-resumes) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+}
+
+:is(.collection-workspace, .view-resumes) .dashboard-main,
+:is(.collection-workspace, .view-resumes) .dashboard-page-content,
+.collection-workspace .applications-page,
+.view-resumes .resume-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+:is(.collection-workspace, .view-resumes) .dashboard-page-content,
+.collection-workspace .applications-page,
+.view-resumes .resume-page {
+    flex: 1;
+}
+
+:is(.collection-workspace, .view-resumes) .topbar {
+    flex-shrink: 0;
+}
+
+.collection-workspace .applications-split-panel {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+}
+
+.collection-workspace .collection-pane-divider {
+    min-height: 0;
+}
+
+.collection-workspace .application-list-panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.collection-workspace .application-list-panel > :is(.collection-controls, .bulk-toolbar) {
+    flex-shrink: 0;
+}
+
+.collection-workspace .application-list-panel > :is(.application-list, .mobile-grouped-list, .application-list-empty),
+.view-resumes .resume-page > :is(.resume-card-grid, .resume-empty-state, .resume-filter-empty) {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+    align-content: start;
+}
+
 .collection-workspace .dashboard-page-content {
     padding: 0;
 }

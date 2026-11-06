@@ -11,7 +11,10 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
   const byteDanceJobId = /^(?:www\.)?joinbytedance\.com$/i.test(pageUrl.hostname)
     ? pageUrl.pathname.match(/^\/search\/(\d+)\/?$/)?.[1] : null;
 
+  const standaloneSelector = '[data-sdui-screen="com.linkedin.sdui.flagshipnav.jobs.JobDetails"]';
+  const sduiSelector = `${standaloneSelector}, [data-sdui-screen="com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails"]`;
   const panelSelector = [
+    standaloneSelector,
     '[data-sdui-screen="com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails"]',
     ".jobs-search__job-details--container", ".jobs-search__job-details",
     ".jobs-search-two-pane__job-details", ".jobs-details__main-content",
@@ -104,6 +107,7 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
   }
 
   function sduiHeader(panel: Element, description: Element, jobId: string | null) {
+    if (panel.matches(standaloneSelector)) return standaloneHeader(panel, description, jobId);
     for (const link of Array.from(panel.querySelectorAll("a[href*='/jobs/view/']"))) {
       const linkJobId = jobIdFromUrl(link.getAttribute("href"));
       if (!linkJobId || (jobId && linkJobId !== jobId) || !visible(link) || !text(link)) continue;
@@ -119,6 +123,42 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
         const insights = Array.from(insightsRoot.querySelectorAll("a[href*='/jobs/search-results/']"))
           .filter(visible).map(text).filter((line) => /^(?:Hybrid|Remote|On[- ]site|Full[- ]time|Part[- ]time|Contract|Temporary|Internship|[$€£])/i.test(line));
         return { titleElement: link, company, location, insights };
+      }
+    }
+    return null;
+  }
+
+  function standaloneHeader(panel: Element, description: Element, jobId: string | null) {
+    if (!jobId) return null;
+    // Standalone SDUI uses a plain paragraph for the title. Locate the compact
+    // company/title/location group before AboutTheJob, without entering widgets
+    // or treating salary and employment badges (which link to this job) as titles.
+    for (const companyLink of Array.from(panel.querySelectorAll("a[href*='/company/']"))) {
+      if (!visible(companyLink) || !text(companyLink) ||
+        !(companyLink.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+      for (let header = companyLink.parentElement; header && header !== panel && !header.contains(description); header = header.parentElement) {
+        if (header.querySelector("h2, [id^='JobDetails']")) break;
+        const paragraphs = Array.from(header.querySelectorAll("p")).filter((el) => visible(el) && text(el));
+        const locationElement = paragraphs.find((el) => /[·•].*(?:\bago\b|\bapplicants?\b)/i.test(text(el)));
+        if (!locationElement) continue;
+        const titles = paragraphs.filter((el) =>
+          !el.contains(companyLink) && !companyLink.contains(el) && !el.querySelector("a[href*='/company/']") &&
+          (companyLink.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+          (el.compareDocumentPosition(locationElement) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+          !el.closest("a, button, [role='button']") &&
+          !el.querySelector("a[href]:not([href='#']), button"));
+        if (titles.length !== 1 || titles[0]!.closest("[aria-busy='true']")) return null;
+        const titleElement = titles[0]!;
+        const insightsRoot = header.parentElement && !header.parentElement.contains(description) ? header.parentElement : header;
+        const insightLinks = Array.from(insightsRoot.querySelectorAll("a[href*='/jobs/']"))
+          .filter((el) => visible(el) && /^(?:Hybrid|Remote|On[- ]site|Full[- ]time|Part[- ]time|Contract|Temporary|Internship|[$€£])/i.test(text(el)));
+        if (insightLinks.some((el) => jobIdFromUrl(el.getAttribute("href")) !== jobId)) return null;
+        return {
+          titleElement,
+          company: text(companyLink).replace(/\s+/g, " "),
+          location: text(locationElement).split(/\s*[·•]\s*/)[0]?.trim() ?? "",
+          insights: insightLinks.map(text),
+        };
       }
     }
     return null;
@@ -201,6 +241,52 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
     return { error: "JobHazel could not identify this CareerTakes posting. Wait for the job details to finish loading, then capture it again." };
   }
 
+  if (pageUrl.hostname === "jobs.gem.com") {
+    const panel = document.querySelector('[class*="jobPostingContent-"]');
+    const title = panel ? text(first(panel, ['[class*="jobPostingHeader-"]'])) : "";
+    const jobText = panel ? Array.from(panel.querySelectorAll('[class*="typography-"]')).filter(visible).map(descriptionText).join("\n\n") : "";
+    if (!title || jobText.length < 40) return { error: "Wait for the Gem job details to finish loading, then capture again." };
+    let company = "";
+    for (const script of Array.from(document.querySelectorAll('script[type="application/ld+json"]'))) {
+      try {
+        const visit = (value: any): void => {
+          if (!value || typeof value !== "object") return;
+          if ([value["@type"]].flat().includes("JobPosting") && value.title?.trim() === title.trim()) {
+            company = typeof value.hiringOrganization === "string" ? value.hiringOrganization : value.hiringOrganization?.name ?? "";
+          }
+          Object.values(value).forEach(visit);
+        };
+        visit(JSON.parse(script.textContent ?? ""));
+      } catch { /* Malformed structured data must not block visible content. */ }
+    }
+    company ||= jobText.match(/(?:^|\n)\s*([A-Z][\w& .-]{1,60})[’']s mission\b/)?.[1] ?? "";
+    const location = panel ? text(first(panel, ['[class*="attributesContainer-"] [class*="iconLabel-"]'])) : "";
+    return {
+      sourceUrl: pageUrl.href, pageTitle: title,
+      rawText: [`Job title: ${title}`, company && `Company: ${company}`, location && `Location: ${location}`, jobText].filter(Boolean).join("\n"),
+    };
+  }
+
+  if (/^(?:www\.)?workatastartup\.com$/i.test(pageUrl.hostname) && /^\/jobs\/\d+\/?$/.test(pageUrl.pathname)) {
+    const jobId = pageUrl.pathname.split("/")[2];
+    for (const element of Array.from(document.querySelectorAll("[data-page]"))) {
+      try {
+        const { props } = JSON.parse(element.getAttribute("data-page") ?? "{}");
+        const job = props?.job;
+        if (String(job?.id) !== jobId || typeof job.title !== "string" || typeof props.company?.name !== "string" || typeof job.descriptionHtml !== "string") continue;
+        const content = new DOMParser().parseFromString([job.descriptionHtml, job.interviewProcessHtml].filter((value) => typeof value === "string").join("\n"), "text/html");
+        const jobText = descriptionText(content.body);
+        if (!job.title.trim() || !props.company.name.trim() || !jobText) continue;
+        return {
+          sourceUrl: pageUrl.href, pageTitle: job.title,
+          rawText: [`Job title: ${job.title}`, `Company: ${props.company.name}`,
+            job.location && `Location: ${job.location}`, job.salaryRange && `Salary: ${job.salaryRange}`, jobText].filter(Boolean).join("\n"),
+        };
+      } catch { /* Ignore malformed or unrelated page payloads. */ }
+    }
+    return { error: "Wait for the Work at a Startup job details to finish loading, then capture again." };
+  }
+
   if (!isLinkedInJob) {
     return {
       sourceUrl: pageUrl.href,
@@ -212,35 +298,58 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
   const expectedJobId = jobIdFromUrl(pageUrl.href);
   const deadline = Date.now() + Math.max(0, Math.min(waitMs, 3_000));
   let previousSnapshot = "";
+  let failureDetail = "No supported job description was found on this page.";
   do {
     if (window.location.href !== pageUrl.href) {
       return { error: "The selected LinkedIn job changed during capture. Capture the current posting again." };
     }
     let snapshot: CapturedPageContext | null = null;
+    failureDetail = "No supported job description was found on this page. Open a job from the results list first.";
     const descriptions = new Set(descriptionSelectors.flatMap((selector) => Array.from(document.querySelectorAll(selector))));
     for (const description of descriptions) {
-      if (!visible(description)) continue;
-      const sduiPanel = description.closest('[data-sdui-screen="com.linkedin.sdui.flagshipnav.jobs.SemanticJobDetails"]');
+      if (!visible(description)) {
+        failureDetail = "The job description is not rendered. Scroll the details panel to About the job and retry.";
+        continue;
+      }
+      const sduiPanel = description.closest(sduiSelector);
       const descriptionJobId = description.id.match(/^JobDetails_AboutTheJob_(\d+)$/)?.[1] ?? null;
-      if (expectedJobId && descriptionJobId && expectedJobId !== descriptionJobId) continue;
+      if (expectedJobId && descriptionJobId && expectedJobId !== descriptionJobId) {
+        failureDetail = "The address bar and displayed description identify different jobs. Reselect the intended job and retry.";
+        continue;
+      }
       const panel = sduiPanel ?? panelFor(description);
-      if (!panel || panel.closest("[aria-busy='true']")) continue;
+      if (!panel || panel.closest("[aria-busy='true']")) {
+        failureDetail = "The job's detail panel is missing its header or is still marked as loading.";
+        continue;
+      }
       const sdui = sduiPanel ? sduiHeader(panel, description, expectedJobId ?? descriptionJobId) : null;
-      if (sduiPanel && !sdui) continue;
+      if (sduiPanel && !sdui) {
+        failureDetail = "The description loaded, but its matching job title and company header could not be read. Open the job title in its own tab and retry.";
+        continue;
+      }
       const titleElement = sdui?.titleElement ?? first(panel, titleSelectors);
       const title = text(titleElement).replace(/\s+/g, " ");
       const jobText = descriptionText(description);
-      if (!title || jobText.length < 40) continue;
+      if (!title || jobText.length < 40) {
+        failureDetail = "The job title or description is still incomplete.";
+        continue;
+      }
 
       const titleLink = titleElement?.closest("a[href]") ?? titleElement?.querySelector("a[href]");
       const panelJobId = jobIdFromUrl(titleLink?.getAttribute("href") ?? null) ??
         panel.getAttribute("data-job-id") ?? titleElement?.closest("[data-job-id]")?.getAttribute("data-job-id");
       // During a list selection change, the URL can update before the details.
       // Never pair the old panel with the newly selected posting's URL.
-      if (expectedJobId && panelJobId && expectedJobId !== panelJobId) continue;
-      if (descriptionJobId && panelJobId && descriptionJobId !== panelJobId) continue;
+      if ((expectedJobId && panelJobId && expectedJobId !== panelJobId) ||
+        (descriptionJobId && panelJobId && descriptionJobId !== panelJobId)) {
+        failureDetail = "The job header, description, and address bar do not identify the same posting. Reselect the intended job and retry.";
+        continue;
+      }
       const jobId = descriptionJobId ?? panelJobId ?? expectedJobId;
-      if (!jobId || !/^\d+$/.test(jobId)) continue;
+      if (!jobId || !/^\d+$/.test(jobId)) {
+        failureDetail = "The posting has no readable LinkedIn job ID. Open the job title in its own tab and retry.";
+        continue;
+      }
 
       const company = sdui?.company ?? text(first(panel, companySelectors)).replace(/\s+/g, " ");
       const location = sdui?.location ?? text(first(panel, locationSelectors)).split(/\s*[·•]\s*|\n/)[0]?.trim();
@@ -260,9 +369,11 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
     // Require two matching reads when waiting, so incomplete SPA updates settle.
     const fingerprint = snapshot ? JSON.stringify(snapshot) : "";
     if (snapshot && (waitMs <= 0 || fingerprint === previousSnapshot)) return snapshot;
+    if (snapshot) failureDetail = "The job details kept changing during capture. Wait for the page to settle and retry.";
     previousSnapshot = fingerprint;
     if (Date.now() >= deadline) break;
     await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
   } while (Date.now() <= deadline);
-  return { error: "JobHazel could not identify LinkedIn's selected job details. Wait for the right-hand job panel to finish loading, then capture it again." };
+  const surface = pageUrl.pathname.startsWith("/jobs/view/") ? "on this job page" : "in the right-hand job panel";
+  return { error: `JobHazel could not identify LinkedIn's selected job details ${surface}. ${failureDetail}` };
 }

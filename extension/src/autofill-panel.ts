@@ -7,6 +7,7 @@ export function setupAutofillPanel(): (user: ExtensionUser | null) => void {
   const form = element<HTMLFormElement>("autofill-form");
   const button = element<HTMLButtonElement>("autofill-current");
   const status = element("autofill-status");
+  const buttonLabel = button.textContent;
   let currentKey: string | null = null;
   let busy = false;
   let loaded = false;
@@ -17,6 +18,8 @@ export function setupAutofillPanel(): (user: ExtensionUser | null) => void {
     if (!currentKey || busy || !loaded) return;
     const key = currentKey;
     busy = true; button.disabled = true;
+    button.textContent = "Autofilling…";
+    form.setAttribute("aria-busy", "true");
     void (async () => {
       try {
         const profile = read();
@@ -25,16 +28,19 @@ export function setupAutofillPanel(): (user: ExtensionUser | null) => void {
         if (currentKey !== key) return;
         const window = await chrome.windows.getCurrent();
         if (currentKey !== key) return;
-        message("Filling blank fields…");
+        message("Filling blank fields and checking the page’s response…");
         const response = await chrome.runtime.sendMessage({ type: "jobhazel.autofill.active", windowId: window.id, profile }) as
           { ok: true; result: AutofillResult } | { ok: false; message: string };
         if (currentKey !== key) return;
         if (!response?.ok) throw new Error(response?.message ?? "Could not fill this page. Please retry.");
         const { filled, preserved, missing } = response.result;
-        message(`${filled ? `Filled ${filled} field${filled === 1 ? "" : "s"}.` : "No blank supported fields found."} ${preserved} existing answers kept. ${missing ? `${missing} fields need manual input. ` : ""}Review the application before submitting.`);
+        message(`${filled ? `Filled ${filled} field${filled === 1 ? "" : "s"}.` : missing ? "No fields could be filled." : "No blank supported fields found."} ${preserved} existing answer${preserved === 1 ? "" : "s"} kept. ${missing ? `${missing} field${missing === 1 ? " needs" : "s need"} manual input. ` : ""}Review the application before submitting. Run autofill again after moving to the next step.`);
       } catch (error) {
         if (currentKey === key) message(error instanceof Error ? error.message : "Could not autofill. Please retry.");
-      } finally { busy = false; button.disabled = !loaded; }
+      } finally {
+        busy = false; button.disabled = !loaded; button.textContent = buttonLabel;
+        form.removeAttribute("aria-busy");
+      }
     })();
   });
   element("autofill-clear").addEventListener("click", () => {

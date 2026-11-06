@@ -30,8 +30,18 @@
 
     @media (min-width: 901px) {
 
-        .applications-split-panel.detail-pane-open > & {
-            min-height: calc(100dvh - 90px);
+        .collection-workspace .applications-split-panel.detail-pane-open:not(.mobile-detail-open) > & {
+            height: 100%;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior-y: contain;
+            scrollbar-gutter: stable;
+            padding-top: 56px;
+
+            & .collection-pane-collapse {
+                top: 12px;
+                left: 12px;
+            }
         }
     }
 
