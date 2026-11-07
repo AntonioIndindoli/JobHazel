@@ -10,6 +10,8 @@ const sduiFixture = await readFile(new URL("./fixtures/linkedin-sdui.html", impo
 const nordFixture = await readFile(new URL("./fixtures/linkedin-nord-resume.html", import.meta.url), "utf8");
 const standaloneFixture = await readFile(new URL("./fixtures/linkedin-standalone.html", import.meta.url), "utf8");
 const standaloneUrl = "https://www.linkedin.com/jobs/view/4458690570/";
+const osaroFixture = await readFile(new URL("./fixtures/linkedin-osaro.html", import.meta.url), "utf8");
+const osaroUrl = "https://www.linkedin.com/jobs/view/backend-software-engineer-at-osaro-4483126086/";
 const careerTakesFixture = await readFile(new URL("./fixtures/careertakes.html", import.meta.url), "utf8");
 const byteDanceFixture = await readFile(new URL("./fixtures/bytedance.html", import.meta.url), "utf8");
 const byteDanceUrl = "https://joinbytedance.com/search/7174177312325126413";
@@ -397,6 +399,45 @@ test("standalone SDUI rejects incomplete or stale headers without using salary l
       if (state === "busy") title.parentElement.setAttribute("aria-busy", "true");
       if (state === "description") doc.querySelector('[id^="JobDetails_AboutTheJob_"]').id = "JobDetails_AboutTheJob_999";
       if (state === "insights") for (const link of doc.querySelectorAll('a[href*="/jobs/view/"]')) link.href = "/jobs/view/999/";
+      const context = await capture(dom);
+      assert.match(context.error, /selected job details/, state);
+      assert.equal(context.rawText, undefined, state);
+    } finally { dom.window.close(); }
+  }
+});
+
+test("OSARO standalone captures the unkeyed About the job section and all sibling lists", async () => {
+  const dom = page(osaroFixture, osaroUrl);
+  try {
+    assert.equal(dom.window.document.querySelector('[id^="JobDetails_AboutTheJob_"]'), null);
+    const context = await capture(dom, 500);
+    assert.equal(context.pageTitle, "Backend Software Engineer");
+    assert.equal(context.sourceUrl, "https://www.linkedin.com/jobs/view/4483126086/");
+    assert.match(context.rawText, /Company: OSARO\nLocation: San Francisco, CA\n\$135K\/yr - \$165K\/yr\nOn-site\nFull-time/);
+    assert.match(context.rawText, /Experience programming in Python/);
+    assert.match(context.rawText, /PostgreSQL, MongoDB, BigQuery/);
+    assert.match(context.rawText, /Benefits found in job post\n\nCommuter benefits/);
+    assert.doesNotMatch(context.rawText, /sentinel|Wrong Job|Wrong Employer|More jobs/);
+    assert.deepEqual(buildJobCapture(context, "osaro-job").warnings, []);
+  } finally { dom.window.close(); }
+});
+
+test("unkeyed SDUI sections reject missing, unrelated, hidden, busy, and stale content", async () => {
+  for (const state of ["heading", "content", "hidden", "busy", "stale", "unrelated", "boundary"]) {
+    const dom = page(osaroFixture, state === "stale" ? "https://www.linkedin.com/jobs/view/999/" : osaroUrl);
+    try {
+      const doc = dom.window.document;
+      const heading = [...doc.querySelectorAll("h2")].find(el => el.textContent === "About the job");
+      const section = heading.parentElement.parentElement;
+      if (state === "heading") heading.remove();
+      if (state === "content") section.querySelector('[data-testid="expandable-text-box"]').remove();
+      if (state === "hidden") section.hidden = true;
+      if (state === "busy") section.setAttribute("aria-busy", "true");
+      if (state === "unrelated") doc.querySelector('[id^="JobDetails_AboutTheCompany_"]').append(section);
+      if (state === "boundary") {
+        const content = section.querySelector('[data-testid="expandable-text-box"]');
+        section.after(content);
+      }
       const context = await capture(dom);
       assert.match(context.error, /selected job details/, state);
       assert.equal(context.rawText, undefined, state);

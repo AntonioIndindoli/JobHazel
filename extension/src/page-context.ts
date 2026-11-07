@@ -106,6 +106,27 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
     return read(root).replace(/\u00a0/g, " ").replace(/[\t ]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   }
 
+  function linkedInDescriptions(): Set<Element> {
+    const descriptions = new Set(descriptionSelectors.flatMap((selector) => Array.from(document.querySelectorAll(selector))));
+    // Some SDUI cards no longer have a JobDetails_AboutTheJob ID. Locate their
+    // first content container from the heading, keeping lists outside the intro.
+    // Never climb past that card into company profiles or recommendation widgets.
+    for (const panel of Array.from(document.querySelectorAll(sduiSelector))) {
+      for (const heading of Array.from(panel.querySelectorAll("h2"))) {
+        if (text(heading) !== "About the job" || !visible(heading) ||
+          heading.closest('[id^="JobDetails"]') || heading.closest(sduiSelector) !== panel) continue;
+        for (let card = heading.parentElement; card && card !== panel; card = card.parentElement) {
+          if (text(card) === text(heading)) continue;
+          if (card.querySelectorAll("h2").length === 1 &&
+            card.querySelector('[data-testid="expandable-text-box"]') &&
+            !card.querySelector('[id^="JobDetails"]')) descriptions.add(card);
+          break;
+        }
+      }
+    }
+    return descriptions;
+  }
+
   function sduiHeader(panel: Element, description: Element, jobId: string | null) {
     if (panel.matches(standaloneSelector)) return standaloneHeader(panel, description, jobId);
     for (const link of Array.from(panel.querySelectorAll("a[href*='/jobs/view/']"))) {
@@ -162,6 +183,30 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
       }
     }
     return null;
+  }
+
+  if (/^(?:www\.)?calcareers\.ca\.gov$/i.test(pageUrl.hostname) &&
+      /^\/CalHrPublic\/Jobs\/JobPosting(?:Print)?\.aspx$/i.test(pageUrl.pathname)) {
+    const field = (id: string) => text(first(document.body, [`#${id}`]));
+    const title = field("lblWorkingTitle") || field("lblWorkingTitleHeader");
+    const company = field("lblDepartmentName");
+    const description = first(document.body, ["#pnlJobDescription"]);
+    const end = first(document.body, ["#pnlEEO"]);
+    // Find the posting wrapper so later qualifications and application
+    // requirements remain included, without the site's header and footer.
+    let panel = description?.parentElement;
+    while (panel && end && !panel.contains(end)) panel = panel.parentElement;
+    const jobText = panel && panel !== document.body && end
+      ? descriptionText(panel).split(/(?:^|\n)Job Description and Duties\s*\n/).slice(1).join("\n") : "";
+    if (!title || !company || jobText.length < 40) {
+      return { error: "JobHazel could not identify this CalCareers posting. Wait for the job details to finish loading, then capture it again." };
+    }
+    return {
+      sourceUrl: pageUrl.href, pageTitle: title,
+      rawText: [`Job title: ${title}`, `Company: ${company}`,
+        field("lblWorkLocation") && `Work Location: ${field("lblWorkLocation")}`,
+        field("lblPrimarySalary"), "Job Description and Duties", jobText].filter(Boolean).join("\n"),
+    };
   }
 
   if (byteDanceJobId) {
@@ -305,7 +350,7 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
     }
     let snapshot: CapturedPageContext | null = null;
     failureDetail = "No supported job description was found on this page. Open a job from the results list first.";
-    const descriptions = new Set(descriptionSelectors.flatMap((selector) => Array.from(document.querySelectorAll(selector))));
+    const descriptions = linkedInDescriptions();
     for (const description of descriptions) {
       if (!visible(description)) {
         failureDetail = "The job description is not rendered. Scroll the details panel to About the job and retry.";
@@ -318,7 +363,7 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
         continue;
       }
       const panel = sduiPanel ?? panelFor(description);
-      if (!panel || panel.closest("[aria-busy='true']")) {
+      if (!panel || panel.closest("[aria-busy='true']") || description.closest("[aria-busy='true']")) {
         failureDetail = "The job's detail panel is missing its header or is still marked as loading.";
         continue;
       }

@@ -43,6 +43,8 @@ Version 0.1.8 reports why a capture failed: missing description, unrendered deta
 
 Select a job in LinkedIn's list so its details appear in the right-hand panel, then click **Capture current job** in JobHazel. No text selection is needed. Capture reads that panel's title, company, location, job insights, and description, and uses the selected posting's canonical `/jobs/view/<id>/` URL. It excludes the left job list and unrelated page sections.
 
+Standalone SDUI pages also support an **About the job** card without a stable section ID, as observed in the supplied OSARO posting. Capture uses the heading and expandable introduction to locate that card, including its sibling lists and benefits. The OSARO regression fixture and `verify:linkedin` check cover this layout. Reload the rebuilt extension to use the fix.
+
 Each capture reads the current DOM, so selecting another job without reloading works. The reader waits briefly for matching job details to settle and rejects a panel that still identifies the previous job. If no selected job can be identified, the panel preserves retry controls instead of importing the search page. Sites without a dedicated reader retain their URL/title/selected-text capture behavior.
 
 Version 0.1.5 supports the observed LinkedIn SDUI layout using its semantic job-detail attribute and `JobDetails_AboutTheJob_<id>` section, alongside the older layout. It reads the entire description, including requirements and lists outside the expandable introduction, without depending on generated CSS class names. The backend prefers a salary disclosure that names the selected job's city when multiple regional ranges are present; deploy that parser change to enable it in production.
@@ -56,6 +58,10 @@ Capture current job reads the loaded `/jobs/apply/?id=...` job card automaticall
 URL-only imports use the same public `/files/jobs/<id>.json` resource requested by CareerTakes' page. The backend verifies the job ID and reads the selected posting's fields. If the resource is unavailable, it leaves missing details empty instead of treating the footer as a posting. Deploy the backend change for URL imports; reload the rebuilt extension for browser capture. Existing drafts need to be discarded and captured again.
 
 `npm test` covers the supplied rendered HTML, delayed loading, renamed CSS module classes, and stale cards. With backend dependencies installed, `npm run verify:careertakes` verifies the production capture through the backend parser offline. Backend parser tests cover URL-only imports and failed or mismatched public data responses.
+
+## CalCareers job pages
+
+On CalCareers job postings, **Capture current job** reads the working title, hiring department, work location, salary, and full posting without selecting text. URL imports and pasted posting text also use these fields instead of the site's placeholder metadata. The primary monthly salary is converted to an annual amount for the review fields, with the original monthly range retained in the description. Navigation and footer links are excluded; qualifications and application requirements are preserved.
 
 ## ByteDance job pages
 

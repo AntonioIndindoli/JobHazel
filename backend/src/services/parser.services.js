@@ -7,6 +7,7 @@ import { ROLE_KEYWORDS, SECTION_HEADERS, SKILL_PATTERNS } from "./parser.constan
 const JOB_SOURCES = [
   { name: "Work at a Startup", patterns: ["workatastartup.com"] },
   { name: "Gem", patterns: ["jobs.gem.com"] },
+  { name: "CalCareers", patterns: ["calcareers.ca.gov"] },
   { name: "LinkedIn", patterns: ["linkedin.com"] },
   { name: "Indeed", patterns: ["indeed.com"] },
   { name: "Greenhouse", patterns: ["greenhouse.io", "boards.greenhouse.io"] },
@@ -708,7 +709,55 @@ function extractByteDanceJobPage(html, sourceUrl) {
   };
 }
 
+function isCalCareersPosting(sourceUrl) {
+  try {
+    const url = new URL(sourceUrl);
+    return /^(?:www\.)?calcareers\.ca\.gov$/i.test(url.hostname) &&
+      /^\/CalHrPublic\/Jobs\/JobPosting(?:Print)?\.aspx$/i.test(url.pathname);
+  } catch { return false; }
+}
+
+function extractCalCareersText(rawText, sourceUrl) {
+  if (!isCalCareersPosting(sourceUrl)) return null;
+  const text = cleanJobText(rawText) ?? "";
+  const field = (label) => cleanCandidate(text.match(new RegExp(`(?:^|\\n)${label}:\\s*([^\\n]+)`, "i"))?.[1]);
+  const title = field("Working Title") ?? field("Job title") ?? field("Job Posting");
+  const jobControl = text.search(/(?:^|\n)JC-\d+/i);
+  const header = jobControl >= 0 ? text.slice(0, jobControl) : "";
+  const company = field("Company") ?? (header.includes("Job Posting:")
+    ? header.split("\n").map(cleanCandidate).filter((line) => line && !/Logo$/i.test(line)).at(-1) : null);
+  const start = text.search(/(?:^|\n)Job Description and Duties\s*(?:\n|$)/i);
+  if (!title || !company || company.startsWith("Job Posting:") || start < 0) return null;
+  const description = text.slice(start).split(/\nBack to Top\b/i)[0].trim();
+  const salaryLine = text.slice(0, start).split("\n").find((line) => /\$\s*\d/.test(line));
+  // The ledger stores annual salaries. Only annualize an explicitly monthly
+  // primary range; alternate classifications are not the advertised range.
+  const monthly = salaryLine?.match(/\$([\d,]+(?:\.\d+)?)\s*[-–—]\s*\$([\d,]+(?:\.\d+)?)\s*per Month\b/i);
+  const salary = monthly
+    ? `Salary: USD ${Math.round(Number(monthly[1].replace(/,/g, "")) * 12)} - ${Math.round(Number(monthly[2].replace(/,/g, "")) * 12)}`
+    : salaryLine ?? null;
+  return { title, company, location: field("Work Location") ?? field("Location"),
+    salary, description: [salaryLine, description].filter(Boolean).join("\n\n"), employmentType: field("Job Type") };
+}
+
+function extractCalCareersPage(html) {
+  const content = String(html ?? "").replace(/<(script|style|footer)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+  const field = (id) => cleanCandidate(stripHtmlToText(content.match(
+    new RegExp(`<span\\b[^>]*\\bid=["']${id}["'][^>]*>([\\s\\S]*?)<\\/span>`, "i"),
+  )?.[1]));
+  const title = field("lblWorkingTitle") ?? field("lblWorkingTitleHeader");
+  const company = field("lblDepartmentName");
+  const start = content.search(/<div\b[^>]*\bid=["']pnlJobDescription["']/i);
+  if (!title || !company || start < 0) return { pageTitle: null, rawText: "", structured: null };
+  const description = stripHtmlToText(content.slice(start).split(/<\/main\s*>/i)[0]);
+  return { pageTitle: title, structured: null,
+    rawText: [`Job title: ${title}`, `Company: ${company}`,
+      field("lblWorkLocation") && `Work Location: ${field("lblWorkLocation")}`,
+      field("lblPrimarySalary"), description].filter(Boolean).join("\n") };
+}
+
 export function extractJobPageDataFromHtml(html, sourceUrl) {
+  if (isCalCareersPosting(sourceUrl)) return extractCalCareersPage(html);
   const startupJobId = workAtAStartupJobId(sourceUrl);
   if (startupJobId) return extractWorkAtAStartupJobPage(html, startupJobId) ?? { pageTitle: null, rawText: "", structured: null };
   const gem = extractGemJobPage(html, sourceUrl);
@@ -875,6 +924,9 @@ export async function fetchJobPageData(sourceUrl) {
     }
 
     let extracted = extractJobPageDataFromHtml(body, normalizedUrl);
+    if (isCalCareersPosting(normalizedUrl) && !extracted.rawText) {
+      throw new Error("CalCareers job details are unavailable. Open the posting and capture it again.");
+    }
     if (byteDanceJobIdFromUrl(normalizedUrl) && !extracted.structured) {
       throw new Error("ByteDance job details are unavailable or do not match the requested posting.");
     }
@@ -1558,10 +1610,11 @@ export function parseJobDescription(input = {}) {
   const sourceDomain = normalizeOptional(input.sourceDomain) ?? getDomainFromUrl(sourceUrl);
   const pageTitle = normalizeOptional(input.pageTitle);
   const rawText = normalizeOptional(input.rawText);
-  const cleanedText = cleanJobText(rawText);
+  const calCareers = extractCalCareersText(rawText, extractionUrl);
+  const cleanedText = cleanJobText(calCareers?.description ?? rawText);
   const sourceInfo = detectJobSource({ sourceUrl, sourceDomain });
 
-  const structured = input.fetchResult?.success ? input.fetchResult.structured : null;
+  const structured = calCareers ?? (input.fetchResult?.success ? input.fetchResult.structured : null);
   const parsedTitle = cleanTitleCandidate(structured?.title) ?? extractTitle({ pageTitle, rawText: cleanedText, sourceUrl: extractionUrl ?? sourceUrl });
   const parsedCompany = normalizeOptional(structured?.company) ?? extractCompany({
     pageTitle,
