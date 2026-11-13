@@ -24,6 +24,9 @@ const JOB_SOURCES = [
 const SOURCE_NAMES = new Set(JOB_SOURCES.filter((source) => !source.employer).map((source) => source.name.toLowerCase()));
 const COMPANY_SUFFIX_PATTERN = /\b(careers|jobs|hiring|inc\.?|llc|ltd\.?|corp\.?|corporation)\b/gi;
 const MAX_FETCH_BYTES = 1_000_000;
+// CalCareers embeds department logos and ASP.NET state in the HTML. The
+// supplied standard and print pages both exceed the generic 1 MB limit.
+const MAX_CALCAREERS_FETCH_BYTES = 5_000_000;
 const FETCH_TIMEOUT_MS = 10000;
 const TITLE_SEPARATOR_PATTERN = /\s+(?:[-|]|\u2013|\u2014|\u00b7)\s+/;
 const TITLE_LABEL_PATTERN = /^(?:job\s+title|title|role|position)\s*[:\-]\s*(.+)$/i;
@@ -158,6 +161,7 @@ function cleanCompanyName(value) {
 function isRejectedTitle(value) {
   const candidate = cleanTitleCandidate(value);
   if (!candidate) return true;
+  if (/^job posting(?:\s*\|\s*CalCareers)?$/i.test(candidate)) return true;
   const words = candidate.split(/\s+/).length;
   if (candidate.length > 120 || candidate.length < 3) return true;
   if (SECTION_HEADERS.has(candidate.toLowerCase())) return true;
@@ -749,7 +753,9 @@ function extractCalCareersPage(html) {
   const company = field("lblDepartmentName");
   const start = content.search(/<div\b[^>]*\bid=["']pnlJobDescription["']/i);
   if (!title || !company || start < 0) return { pageTitle: null, rawText: "", structured: null };
-  const description = stripHtmlToText(content.slice(start).split(/<\/main\s*>/i)[0]);
+  // Print pages have no <main>; the posting ends inside the ASP.NET form,
+  // before the external chat widget.
+  const description = stripHtmlToText(content.slice(start).split(/<\/(?:main|form)\s*>/i)[0]);
   return { pageTitle: title, structured: null,
     rawText: [`Job title: ${title}`, `Company: ${company}`,
       field("lblWorkLocation") && `Work Location: ${field("lblWorkLocation")}`,
@@ -908,7 +914,7 @@ export async function fetchJobPageData(sourceUrl) {
     const response = await axios.get(normalizedUrl, {
       timeout: FETCH_TIMEOUT_MS,
       maxRedirects: 3,
-      maxContentLength: MAX_FETCH_BYTES,
+      maxContentLength: isCalCareersPosting(normalizedUrl) ? MAX_CALCAREERS_FETCH_BYTES : MAX_FETCH_BYTES,
       responseType: "text",
       headers: {
         accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -924,6 +930,36 @@ export async function fetchJobPageData(sourceUrl) {
     }
 
     let extracted = extractJobPageDataFromHtml(body, normalizedUrl);
+    const requestedAshbyId = new URL(normalizedUrl).searchParams.get("ashby_jid");
+    if (requestedAshbyId) {
+      // Only follow the public Ashby posting explicitly selected by the wrapper URL.
+      const frames = [...body.matchAll(/<(?:iframe|script)\b[^>]*>/gi)].map(([tag]) => parseTagAttributes(tag));
+      const postingUrl = frames.map((attrs) => {
+        try {
+          const url = new URL(attrs.src, normalizedUrl);
+          const parts = url.pathname.split("/").filter(Boolean);
+          if (parts.length === 2 && parts[1] === "embed" && /^[a-f0-9-]{36}$/i.test(requestedAshbyId)) {
+            parts[1] = requestedAshbyId;
+            url.pathname = `/${parts.join("/")}`;
+          }
+          return url.protocol === "https:" && url.hostname === "jobs.ashbyhq.com" &&
+            !url.port && !url.username && !url.password && parts.length === 2 &&
+            parts[1] === requestedAshbyId ? url.href : null;
+        } catch { return null; }
+      }).find(Boolean);
+      if (!postingUrl) throw new Error("The selected Ashby posting is unavailable in this page.");
+      await validateFetchUrl(postingUrl);
+      const posting = await axios.get(postingUrl, {
+        timeout: FETCH_TIMEOUT_MS, maxRedirects: 0, maxContentLength: MAX_FETCH_BYTES,
+        responseType: "text", headers: { accept: "text/html" },
+        validateStatus: (status) => status === 200,
+      });
+      extracted = extractJobPageDataFromHtml(String(posting.data ?? ""), postingUrl);
+      if (!extracted.structured?.title || !extracted.structured?.description) {
+        throw new Error("The selected Ashby job details are unavailable.");
+      }
+      result.jobDataUrl = postingUrl;
+    }
     if (isCalCareersPosting(normalizedUrl) && !extracted.rawText) {
       throw new Error("CalCareers job details are unavailable. Open the posting and capture it again.");
     }
@@ -1042,6 +1078,7 @@ function titleCandidatesFromPageTitle(pageTitle) {
 
 function titleCandidateFromUrl(sourceUrl) {
   if (!sourceUrl) return null;
+  if (isCalCareersPosting(sourceUrl)) return null;
   try {
     const parsed = new URL(sourceUrl);
     const domain = parsed.hostname.replace(/^www\./i, "").toLowerCase();

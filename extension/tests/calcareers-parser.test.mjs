@@ -7,8 +7,8 @@ import { parseJobDescription } from "../../backend/src/services/parser.services.
 
 const html = await readFile(new URL("./fixtures/calcareers.html", import.meta.url), "utf8");
 const sourceUrl = "https://calcareers.ca.gov/CalHrPublic/Jobs/JobPosting.aspx?q=Test%2BCase%2FJob%3D";
-async function capture(body) {
-  const dom = new JSDOM(body, { url: sourceUrl, runScripts: "outside-only" });
+async function capture(body, url = sourceUrl) {
+  const dom = new JSDOM(body, { url, runScripts: "outside-only" });
   dom.window.Element.prototype.getClientRects = () => [{ width: 400, height: 100 }];
   try { return await dom.window.eval(`(${readPageContext.toString()})(0)`); }
   finally { dom.window.close(); }
@@ -36,3 +36,23 @@ test("CalCareers capture asks for a retry when the posting is unavailable", asyn
   assert.match(result.error, /CalCareers posting/);
   assert.equal(result.rawText, undefined);
 });
+
+for (const [fixture, url] of [
+  ["calcareers-print", "https://calcareers.ca.gov/CalHrPublic/Jobs/JobPostingPrint.aspx?SuppressAutoPrint=true&jcid=537133"],
+  ["calcareers-calrecycle", "https://calcareers.ca.gov/CalHrPublic/Jobs/JobPosting.aspx?JobControlId=537133"],
+]) {
+  test(`${fixture} captures CalRecycle without needing a server fetch`, async () => {
+    const body = await readFile(new URL(`./fixtures/${fixture}.html`, import.meta.url), "utf8");
+    const context = await capture(body, url);
+    assert.equal(context.sourceUrl, url);
+    assert.equal(context.pageTitle, "Information Technology Specialist I");
+    const parsed = parseJobDescription(context);
+    assert.equal(parsed.parsedCompany, "Department of Resources Recycling & Recovery");
+    assert.equal(parsed.parsedLocation, "Sacramento County");
+    assert.equal(parsed.parsedSalaryMin, 78156);
+    assert.equal(parsed.parsedSalaryMax, 126444);
+    assert.match(parsed.parsedDescription, /Statement of Qualifications/);
+    assert.match(parsed.parsedDescription, /Equal Opportunity Employer/);
+    assert.doesNotMatch(context.rawText, /Start Chat|Open Chat|Back to Top|Meta Tags/);
+  });
+}

@@ -98,9 +98,9 @@ export function WeeklyApplications({
                     ))}
                 </svg>
                 <div
-                    className="week-labels"
+                    className={`week-labels${weeklyApplications.weeks.length > 6 ? " is-dense" : ""}`}
                     style={{
-                        gridTemplateColumns: `repeat(${weeklyApplications.weeks.length}, 1fr)`,
+                        gridTemplateColumns: `repeat(${weeklyApplications.weeks.length}, minmax(0, 1fr))`,
                     }}
                 >
                     {weeklyApplications.weeks.map((week, index) => {

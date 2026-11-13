@@ -363,6 +363,7 @@
 
 /* Collection pages meet the header and viewport edges; pane padding stays internal. */
 .dashboard-shell:is(.collection-workspace, .view-resumes) {
+    display: flex;
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
@@ -392,6 +393,15 @@
     min-height: 0;
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
+}
+
+/* Keep a bounded grid row when the compact layout hides the detail pane.
+   A block layout lets the list grow beyond the clipped workspace on mobile. */
+@media (max-width: 900px) {
+    .collection-workspace .applications-split-panel {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .collection-workspace .collection-pane-divider {
