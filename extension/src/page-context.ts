@@ -333,6 +333,26 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
   }
 
   if (!isLinkedInJob) {
+    for (const posting of Array.from(document.querySelectorAll('[itemscope][itemtype]'))) {
+      if (!/(?:^|\s)https?:\/\/schema\.org\/JobPosting(?:\s|$)/i.test(posting.getAttribute("itemtype") ?? "")) continue;
+      const property = (root: Element, name: string) => root.querySelector(`[itemprop~="${name}"]`);
+      const value = (element: Element | null) => element?.getAttribute("content")?.trim() || text(element);
+      const title = value(property(posting, "title"));
+      const description = property(posting, "description");
+      if (!description || !visible(description)) continue;
+      const jobText = descriptionText(description);
+      if (!title || jobText.length < 40) continue;
+      const organization = property(posting, "hiringOrganization");
+      const company = organization ? value(property(organization, "name")) || value(organization) : "";
+      const place = property(posting, "jobLocation");
+      const location = place ? ["addressLocality", "addressRegion", "addressCountry"]
+        .map((name) => value(property(place, name))).filter(Boolean).join(", ") || value(property(place, "name")) || value(place) : "";
+      return {
+        sourceUrl: pageUrl.href, pageTitle: title,
+        rawText: [`Job title: ${title}`, company && `Company: ${company}`, location && `Location: ${location}`,
+          value(property(posting, "employmentType")), jobText].filter(Boolean).join("\n"),
+      };
+    }
     return {
       sourceUrl: pageUrl.href,
       pageTitle: document.title ?? "",

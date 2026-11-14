@@ -665,6 +665,45 @@ function extractStructuredJobPayload(html) {
   };
 }
 
+// SuccessFactors and other employer sites publish JobPosting microdata rather
+// than JSON-LD. Keep each field inside that posting and its description element.
+function extractMicrodataJobPayload(html) {
+  const content = String(html ?? "").replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  function elementIn(source, matches) {
+    for (const match of source.matchAll(/<([a-z][\w:-]*)\b[^>]*>/gi)) {
+      const attrs = parseTagAttributes(match[0]);
+      if (!matches(attrs)) continue;
+      const start = match.index + match[0].length;
+      if (/^(?:meta|link|img|input|br|hr)$/i.test(match[1]) || /\/\s*>$/.test(match[0])) return { attrs, inner: "" };
+      const tags = new RegExp(`<(/?)${escapeRegExp(match[1])}\\b[^>]*>`, "gi");
+      tags.lastIndex = start;
+      let depth = 1;
+      for (let tag; (tag = tags.exec(source));) {
+        if (tag[1]) depth -= 1;
+        else if (!/\/\s*>$/.test(tag[0])) depth += 1;
+        if (!depth) return { attrs, inner: source.slice(start, tag.index) };
+      }
+      // Some career pages omit closing layout tags; field elements still close.
+      return { attrs, inner: source.slice(start) };
+    }
+    return null;
+  }
+  const posting = elementIn(content, (attrs) => /(?:^|\s)https?:\/\/schema\.org\/JobPosting(?:\s|$)/i.test(attrs.itemtype ?? ""));
+  if (!posting) return null;
+  const property = (source, name) => elementIn(source, (attrs) => (attrs.itemprop ?? "").split(/\s+/).includes(name));
+  const value = (element) => element ? cleanCandidate(element.attrs.content ?? stripHtmlToText(element.inner)) : null;
+  const title = value(property(posting.inner, "title"));
+  const descriptionElement = property(posting.inner, "description");
+  const description = descriptionElement ? stripHtmlToText(descriptionElement.inner) : "";
+  if (!title || description.length < 40) return null;
+  const organization = property(posting.inner, "hiringOrganization");
+  const company = organization && (value(property(organization.inner, "name")) ?? value(organization));
+  const place = property(posting.inner, "jobLocation");
+  const location = place && (["addressLocality", "addressRegion", "addressCountry"]
+    .map((name) => value(property(place.inner, name))).filter(Boolean).join(", ") || value(property(place.inner, "name")) || value(place));
+  return { title, company, location, description, employmentType: value(property(posting.inner, "employmentType")) };
+}
+
 function byteDanceJobIdFromUrl(sourceUrl) {
   try {
     const url = new URL(sourceUrl);
@@ -771,7 +810,7 @@ export function extractJobPageDataFromHtml(html, sourceUrl) {
   const byteDance = extractByteDanceJobPage(html, sourceUrl);
   if (byteDance) return byteDance;
   if (byteDanceJobIdFromUrl(sourceUrl)) return { pageTitle: null, rawText: "", structured: null };
-  const jsonLd = extractStructuredJobPayload(html);
+  const jsonLd = extractStructuredJobPayload(html) ?? extractMicrodataJobPayload(html);
   const application = extractGenericJobPayload(html);
   const metadata = extractHtmlMetadata(html);
   const visibleText = stripHtmlToText(html);
@@ -787,7 +826,7 @@ export function extractJobPageDataFromHtml(html, sourceUrl) {
     extractCompany({ pageTitle: metadata.title, rawText: fallbackText, parsedTitle: title });
   const location = jsonLd?.location ?? compatibleApplication?.location ??
     extractLocation(fallbackText, { parsedTitle: title, parsedCompany: company });
-  const fallbackSalary = extractSalaryRange(fallbackText, { location });
+  const fallbackSalary = extractSalaryRange(normalizeOptional(jsonLd?.description) ?? normalizeOptional(compatibleApplication?.description) ?? fallbackText, { location });
   const fields = {
     title,
     company,
@@ -801,9 +840,9 @@ export function extractJobPageDataFromHtml(html, sourceUrl) {
   const structured = jsonLd || application ? fields : null;
   const pageTitle = structured?.title ?? metadata.title;
   const rawTextParts = [
-    structured?.title,
-    structured?.company,
-    structured?.location,
+    structured?.title && `Job title: ${structured.title}`,
+    structured?.company && `Company: ${structured.company}`,
+    structured?.location && `Location: ${structured.location}`,
     structured?.employmentType,
     structured?.salary,
     structured?.description,
@@ -1504,8 +1543,16 @@ export function extractSalaryRange(rawText, { location } = {}) {
     cityPattern.test(line) && !excludedCityPattern.test(line) && collectSalaryAmountsFromLine(line).length > 0,
   ) : [];
 
+  // Bay Area disclosures cover San Jose even when the city is not named.
+  const bayAreaCity = /^(?:san jose|san francisco|oakland|palo alto|mountain view|sunnyvale|santa clara|redwood city|san mateo|fremont)$/i.test(city ?? "");
+  const regionLines = bayAreaCity ? salaryLines.filter((line) =>
+    /\bbay area\b/i.test(line) &&
+    !/\b(?:outside(?:\s+of)?|excluding|except(?:\s+for)?)\s+(?:the\s+)?(?:san francisco\s+)?bay area\b/i.test(line) &&
+    collectSalaryAmountsFromLine(line).length > 0,
+  ) : [];
+
   const amounts = [];
-  const matchingSalaryLines = cityLines.length ? cityLines : salaryLines;
+  const matchingSalaryLines = cityLines.length ? cityLines : regionLines.length ? regionLines : salaryLines;
   for (const line of matchingSalaryLines) {
     amounts.push(...collectSalaryAmountsFromLine(line));
     if (amounts.length >= 2) break;
