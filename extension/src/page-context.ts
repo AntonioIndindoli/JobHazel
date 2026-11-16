@@ -251,6 +251,43 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
     return { error: "JobHazel could not identify this ByteDance posting. Wait for the job details to finish loading, then capture it again." };
   }
 
+  if (/^ats(?:\.[a-z0-9-]+)?\.rippling\.com$/i.test(pageUrl.hostname) &&
+      /^\/[^/]+\/jobs\/[^/]+\/?$/.test(pageUrl.pathname)) {
+    const [, board, , jobId] = pageUrl.pathname.split("/");
+    const deadline = Date.now() + Math.max(0, Math.min(waitMs, 3_000));
+    let previousSnapshot = "";
+    do {
+      if (window.location.href !== pageUrl.href) return { error: "The Rippling job changed during capture. Capture the current posting again." };
+      let snapshot: CapturedPageContext | null = null;
+      try {
+        const data = JSON.parse(document.querySelector("#__NEXT_DATA__")?.textContent ?? "{}").props?.pageProps?.apiData;
+        const job = data?.jobPost;
+        const panel = document.querySelector("main");
+        const title = panel ? text(first(panel, ["h1"])) : "";
+        const description = panel ? first(panel, [".ATS_htmlPreview"]) : null;
+        const jobText = description ? descriptionText(description) : "";
+        const company = typeof job?.companyName === "string" ? job.companyName.trim() : "";
+        if (job?.uuid === jobId && job.board?.slug === board && title === job.name &&
+            company && jobText.length >= 40 && !panel?.closest("[aria-busy='true']")) {
+          const locations = Array.isArray(job.workLocations) ? job.workLocations : data.workLocations;
+          const location = Array.isArray(locations) ? locations.filter((value: unknown) => typeof value === "string").join("; ") : "";
+          const employmentType = typeof job.employmentType?.id === "string" ? job.employmentType.id : "";
+          snapshot = {
+            sourceUrl: pageUrl.href, pageTitle: title,
+            rawText: [`Job title: ${title}`, `Company: ${company}`, location && `Location: ${location}`,
+              employmentType, jobText].filter(Boolean).join("\n"),
+          };
+        }
+      } catch { /* Ignore incomplete hydration data until the posting settles. */ }
+      const fingerprint = snapshot ? JSON.stringify(snapshot) : "";
+      if (snapshot && (waitMs <= 0 || fingerprint === previousSnapshot)) return snapshot;
+      previousSnapshot = fingerprint;
+      if (Date.now() >= deadline) break;
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
+    } while (Date.now() <= deadline);
+    return { error: "JobHazel could not identify this Rippling posting. Wait for the job details to finish loading, then capture it again." };
+  }
+
   if (isCareerTakesJob) {
     const expectedId = pageUrl.searchParams.get("id");
     const deadline = Date.now() + Math.max(0, Math.min(waitMs, 3_000));
@@ -284,6 +321,28 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
       await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
     } while (Date.now() <= deadline);
     return { error: "JobHazel could not identify this CareerTakes posting. Wait for the job details to finish loading, then capture it again." };
+  }
+
+  if (/^(?:job-boards|boards)\.greenhouse\.io$/i.test(pageUrl.hostname) &&
+      /^\/[^/]+\/jobs\/\d+\/?$/.test(pageUrl.pathname)) {
+    const panel = document.querySelector(".job-post-container");
+    if (panel) {
+      const title = text(first(panel, [".job__title h1"]));
+      const description = first(panel, [".job__description"]);
+      const jobText = description ? descriptionText(description) : "";
+      if (!title || jobText.length < 40) return { error: "Wait for the Greenhouse job details to finish loading, then capture again." };
+      const application = document.title.match(/^Job Application for (.+?) at (.+)$/i);
+      const boardName = decodeURIComponent(pageUrl.pathname.split("/")[1]!);
+      const escapedBoardName = boardName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const company = (application?.[1]?.trim() === title ? application[2]?.trim() : "") ||
+        jobText.match(new RegExp(`\\b${escapedBoardName}\\b`, "i"))?.[0] ||
+        boardName.split(/[-_]+/).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+      const location = text(first(panel, [".job__title .job__location"]));
+      return {
+        sourceUrl: pageUrl.href, pageTitle: title,
+        rawText: [`Job title: ${title}`, `Company: ${company}`, location && `Location: ${location}`, jobText].filter(Boolean).join("\n"),
+      };
+    }
   }
 
   if (pageUrl.hostname === "jobs.gem.com") {

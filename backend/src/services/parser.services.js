@@ -11,6 +11,7 @@ const JOB_SOURCES = [
   { name: "LinkedIn", patterns: ["linkedin.com"] },
   { name: "Indeed", patterns: ["indeed.com"] },
   { name: "Greenhouse", patterns: ["greenhouse.io", "boards.greenhouse.io"] },
+  { name: "Rippling", patterns: ["ats.rippling.com", "ats.us1.rippling.com", "ats.eu1.rippling.com"] },
   { name: "Lever", patterns: ["lever.co", "jobs.lever.co"] },
   { name: "Workday", patterns: ["myworkdayjobs.com", "myworkdaysite.com", "workdayjobs.com"] },
   { name: "Ashby", patterns: ["ashbyhq.com"] },
@@ -146,6 +147,7 @@ function cleanTitleCandidate(value) {
 
 function cleanCompanyName(value) {
   if (PAGE_CHROME_PATTERN.test(cleanCandidate(value) ?? "") || IGNORED_LINE_PATTERN.test(cleanCandidate(value) ?? "")) return null;
+  if (/^(?:job )?application for$/i.test(cleanCandidate(value) ?? "")) return null;
   const cleaned = cleanCandidate(value)
     ?.replace(COMPANY_LABEL_PATTERN, "$1")
     .replace(/^(?:careers?|jobs)\s+at\s+/i, "")
@@ -665,29 +667,30 @@ function extractStructuredJobPayload(html) {
   };
 }
 
+function elementIn(source, matches) {
+  for (const match of source.matchAll(/<([a-z][\w:-]*)\b[^>]*>/gi)) {
+    const attrs = parseTagAttributes(match[0]);
+    if (!matches(attrs)) continue;
+    const start = match.index + match[0].length;
+    if (/^(?:meta|link|img|input|br|hr)$/i.test(match[1]) || /\/\s*>$/.test(match[0])) return { attrs, inner: "" };
+    const tags = new RegExp(`<(/?)${escapeRegExp(match[1])}\\b[^>]*>`, "gi");
+    tags.lastIndex = start;
+    let depth = 1;
+    for (let tag; (tag = tags.exec(source));) {
+      if (tag[1]) depth -= 1;
+      else if (!/\/\s*>$/.test(tag[0])) depth += 1;
+      if (!depth) return { attrs, inner: source.slice(start, tag.index) };
+    }
+    // Some career pages omit closing layout tags; field elements still close.
+    return { attrs, inner: source.slice(start) };
+  }
+  return null;
+}
+
 // SuccessFactors and other employer sites publish JobPosting microdata rather
 // than JSON-LD. Keep each field inside that posting and its description element.
 function extractMicrodataJobPayload(html) {
   const content = String(html ?? "").replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
-  function elementIn(source, matches) {
-    for (const match of source.matchAll(/<([a-z][\w:-]*)\b[^>]*>/gi)) {
-      const attrs = parseTagAttributes(match[0]);
-      if (!matches(attrs)) continue;
-      const start = match.index + match[0].length;
-      if (/^(?:meta|link|img|input|br|hr)$/i.test(match[1]) || /\/\s*>$/.test(match[0])) return { attrs, inner: "" };
-      const tags = new RegExp(`<(/?)${escapeRegExp(match[1])}\\b[^>]*>`, "gi");
-      tags.lastIndex = start;
-      let depth = 1;
-      for (let tag; (tag = tags.exec(source));) {
-        if (tag[1]) depth -= 1;
-        else if (!/\/\s*>$/.test(tag[0])) depth += 1;
-        if (!depth) return { attrs, inner: source.slice(start, tag.index) };
-      }
-      // Some career pages omit closing layout tags; field elements still close.
-      return { attrs, inner: source.slice(start) };
-    }
-    return null;
-  }
   const posting = elementIn(content, (attrs) => /(?:^|\s)https?:\/\/schema\.org\/JobPosting(?:\s|$)/i.test(attrs.itemtype ?? ""));
   if (!posting) return null;
   const property = (source, name) => elementIn(source, (attrs) => (attrs.itemprop ?? "").split(/\s+/).includes(name));
@@ -702,6 +705,71 @@ function extractMicrodataJobPayload(html) {
   const location = place && (["addressLocality", "addressRegion", "addressCountry"]
     .map((name) => value(property(place.inner, name))).filter(Boolean).join(", ") || value(property(place.inner, "name")) || value(place));
   return { title, company, location, description, employmentType: value(property(posting.inner, "employmentType")) };
+}
+
+function ripplingJobFromUrl(sourceUrl) {
+  try {
+    const url = new URL(sourceUrl);
+    if (!/^ats(?:\.[a-z0-9-]+)?\.rippling\.com$/i.test(url.hostname)) return null;
+    const match = url.pathname.match(/^\/([^/]+)\/jobs\/([^/]+)\/?$/);
+    return match ? { board: match[1], id: match[2] } : null;
+  } catch { return null; }
+}
+
+function extractRipplingJobPage(html, expected) {
+  // Next's translations also contain title/company/location keys. Read only
+  // the current posting, never rank unrelated objects from the whole payload.
+  for (const payload of extractJsonScriptPayloads(html)) {
+    const data = payload?.props?.pageProps?.apiData;
+    const job = data?.jobPost;
+    if (job?.uuid !== expected.id || job.board?.slug !== expected.board) continue;
+    const title = cleanTitleCandidate(job.name);
+    const company = cleanCompanyName(job.companyName ?? job.board?.companyName);
+    const role = typeof job.description?.role === "string" ? stripHtmlToText(job.description.role) : "";
+    if (!title || !company || role.length < 40) continue;
+    const description = [role, typeof job.description.company === "string" && stripHtmlToText(job.description.company)].filter(Boolean).join("\n\n");
+    const location = genericLocationValue(job.workLocations) ?? genericLocationValue(data.workLocations);
+    const employmentType = normalizeOptional(job.employmentType?.id);
+    return {
+      pageTitle: title,
+      rawText: [`Job title: ${title}`, `Company: ${company}`, location && `Location: ${location}`,
+        employmentType, description].filter(Boolean).join("\n"),
+      structured: { title, company, location, employmentType, description },
+    };
+  }
+  return { pageTitle: null, rawText: "", structured: null };
+}
+
+function extractGreenhouseJobPage(html, sourceUrl) {
+  let url;
+  try { url = new URL(sourceUrl); } catch { return null; }
+  if (!/^(?:job-boards|boards)\.greenhouse\.io$/i.test(url.hostname) ||
+      !/^\/[^/]+\/jobs\/\d+\/?$/.test(url.pathname)) return null;
+  const content = String(html ?? "").replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  const byClass = (source, name) => elementIn(source, (attrs) => (attrs.class ?? "").split(/\s+/).includes(name));
+  const posting = byClass(content, "job-post-container");
+  if (!posting) return null;
+  const header = byClass(posting.inner, "job__title");
+  const title = cleanTitleCandidate(stripHtmlToText(header?.inner.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]));
+  const descriptionElement = byClass(posting.inner, "job__description");
+  const description = stripHtmlToText(descriptionElement?.inner);
+  if (!title || !description || description.length < 40) return null;
+  const jsonLd = extractStructuredJobPayload(html);
+  const structuredJob = cleanTitleCandidate(jsonLd?.title) === title ? jsonLd : null;
+  const location = cleanCandidate(stripHtmlToText(byClass(header?.inner ?? "", "job__location")?.inner)) ?? structuredJob?.location;
+  const application = extractHtmlMetadata(html).title?.match(APPLICATION_TITLE_COMPANY_PATTERN);
+  const boardName = decodeURIComponent(url.pathname.split("/")[1]);
+  // Preserve employer capitalization when the board token appears in the copy.
+  const company = structuredJob?.company ??
+    (application && cleanTitleCandidate(application[1]) === title ? cleanCompanyName(application[2]) : null) ??
+    cleanCompanyName(description.match(new RegExp(`\\b${escapeRegExp(boardName)}\\b`, "i"))?.[0]) ??
+    companyFromUrl(sourceUrl, "Greenhouse");
+  return {
+    pageTitle: title,
+    rawText: [`Job title: ${title}`, company && `Company: ${company}`, location && `Location: ${location}`,
+      structuredJob?.employmentType, structuredJob?.salary, description].filter(Boolean).join("\n"),
+    structured: { title, company, location, description, salary: structuredJob?.salary, employmentType: structuredJob?.employmentType },
+  };
 }
 
 function byteDanceJobIdFromUrl(sourceUrl) {
@@ -803,6 +871,10 @@ function extractCalCareersPage(html) {
 
 export function extractJobPageDataFromHtml(html, sourceUrl) {
   if (isCalCareersPosting(sourceUrl)) return extractCalCareersPage(html);
+  const rippling = ripplingJobFromUrl(sourceUrl);
+  if (rippling) return extractRipplingJobPage(html, rippling);
+  const greenhouse = extractGreenhouseJobPage(html, sourceUrl);
+  if (greenhouse) return greenhouse;
   const startupJobId = workAtAStartupJobId(sourceUrl);
   if (startupJobId) return extractWorkAtAStartupJobPage(html, startupJobId) ?? { pageTitle: null, rawText: "", structured: null };
   const gem = extractGemJobPage(html, sourceUrl);
@@ -1005,6 +1077,9 @@ export async function fetchJobPageData(sourceUrl) {
     if (byteDanceJobIdFromUrl(normalizedUrl) && !extracted.structured) {
       throw new Error("ByteDance job details are unavailable or do not match the requested posting.");
     }
+    if (ripplingJobFromUrl(normalizedUrl) && !extracted.structured) {
+      throw new Error("Rippling job details are unavailable or do not match the requested posting.");
+    }
     const pageUrl = new URL(normalizedUrl);
     const careerTakesId = pageUrl.searchParams.get("id");
     // The apply page is a client-rendered shell. This is the same public JSON
@@ -1092,6 +1167,9 @@ export function cleanJobText(rawText) {
 function titleCandidatesFromPageTitle(pageTitle) {
   const title = cleanTitleCandidate(pageTitle);
   if (!title) return [];
+  if (cleanCandidate(pageTitle)?.match(APPLICATION_TITLE_COMPANY_PATTERN)) {
+    return [{ value: title, source: "applicationTitle", weight: 24 }];
+  }
 
   const candidates = [];
   const parts = splitCandidateTitleParts(title);
@@ -1147,11 +1225,12 @@ function buildTitleCandidates({ pageTitle, rawText, sourceUrl } = {}) {
 
   lines.slice(0, 8).forEach((line, index) => {
     const labelMatch = line.match(TITLE_LABEL_PATTERN);
-    const lineTitle = labelMatch ? labelMatch[1] : singleRoleTitlePart(line) ?? line;
+    const applicationMatch = line.match(APPLICATION_TITLE_COMPANY_PATTERN);
+    const lineTitle = labelMatch ? labelMatch[1] : applicationMatch ? applicationMatch[1] : singleRoleTitlePart(line) ?? line;
     candidates.push({
       value: lineTitle,
-      source: labelMatch ? "titleLabel" : lineTitle === line ? "topLine" : "topLinePart",
-      weight: (labelMatch ? 24 : 22) - index,
+      source: labelMatch ? "titleLabel" : applicationMatch ? "applicationTitle" : lineTitle === line ? "topLine" : "topLinePart",
+      weight: (labelMatch || applicationMatch ? 24 : 22) - index,
     });
     if (TITLE_LABEL_ONLY_PATTERN.test(line) && lines[index + 1]) {
       candidates.push({ value: lines[index + 1], source: "titleLabelNextLine", weight: 25 - index });
@@ -1172,7 +1251,7 @@ function scoreTitleCandidate(candidate, index) {
   const words = value.split(/\s+/).length;
   if (hasRoleKeyword(value)) score += 35;
   if (/^(senior|staff|principal|lead|junior|sr\.?|jr\.?)\b/i.test(value)) score += 8;
-  if (candidate.source === "titleLabel" || candidate.source === "titleLabelNextLine") score += 10;
+  if (["titleLabel", "titleLabelNextLine", "applicationTitle"].includes(candidate.source)) score += 10;
   if (index < 4) score += 5;
   if (value.length <= 80) score += 5;
   if (words > 10) score -= 8;
