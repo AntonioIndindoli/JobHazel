@@ -287,6 +287,7 @@ padding-right: calc(var(--page-gutter) + env(safe-area-inset-right));
     }
 
     .view-dashboard .tracker-panel {
+        --tracker-bottom-clearance: calc(72px + env(safe-area-inset-bottom));
         padding: var(--space-3);
     }
 }

@@ -94,6 +94,7 @@ export function ApplicationTracker({
     const [hasSelectedMobileStage, setHasSelectedMobileStage] = useState(false);
     const mobileFiltersToggleRef = useRef<HTMLButtonElement>(null);
     const mobileFiltersCloseRef = useRef<HTMLButtonElement>(null);
+    const boardRef = useRef<HTMLDivElement>(null);
     const mobileStageTabsRef = useRef<HTMLDivElement>(null);
     const mobileStageTabRefs = useRef<
         Partial<Record<DashboardStatus, HTMLButtonElement | null>>
@@ -264,6 +265,30 @@ export function ApplicationTracker({
         updateMobileStageOverflow,
     ]);
 
+
+    useEffect(() => {
+        const board = boardRef.current;
+        if (!board) return;
+
+        // The horizontal board scroller prevents CSS sticky from tracking page scroll.
+        function updateVisibleBottom() {
+            if (!board) return;
+            const overhang = board.getBoundingClientRect().bottom - window.innerHeight;
+            board.style.setProperty("--board-overhang", `${overhang}px`);
+        }
+
+        const observer = new ResizeObserver(updateVisibleBottom);
+        observer.observe(board);
+        if (board.parentElement) observer.observe(board.parentElement);
+        window.addEventListener("scroll", updateVisibleBottom, true);
+        window.addEventListener("resize", updateVisibleBottom);
+        updateVisibleBottom();
+        return () => {
+            observer.disconnect();
+            window.removeEventListener("scroll", updateVisibleBottom, true);
+            window.removeEventListener("resize", updateVisibleBottom);
+        };
+    }, []);
 
     return (
         <section className="panel tracker-panel">
@@ -448,7 +473,7 @@ export function ApplicationTracker({
                     ))}
                 </div>
             </div>
-            <div className="kanban">
+            <div className="kanban" ref={boardRef}>
                 {DASHBOARD_STATUSES.map((status) => (
                     <section
                         key={status}

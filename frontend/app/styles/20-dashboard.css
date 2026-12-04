@@ -1968,7 +1968,7 @@ html[data-theme="dark"] .pipeline-view-switcher button[aria-pressed="true"] {
     min-width: 0;
     min-height: 330px;
     border-radius: 11px 11px 8px 8px;
-    background: linear-gradient(180deg, var(--surface-muted-light) 0%, var(--surface-muted-light) 100%);
+    background: var(--lane-background);
 }
 
 .tracker-panel .lane-header {
@@ -2018,6 +2018,7 @@ html[data-theme="dark"] .pipeline-view-switcher button[aria-pressed="true"] {
 }
 
 .tracker-panel .job-card {
+    background: color-mix(in srgb, var(--lane-background) 20%, var(--surface));
     gap: 6px;
     margin-bottom: 6px;
     padding: 9px 10px 10px;
@@ -2027,7 +2028,6 @@ html[data-theme="dark"] .pipeline-view-switcher button[aria-pressed="true"] {
 }
 
 html[data-theme="dark"] .tracker-panel .job-card {
-    background: color-mix(in srgb, var(--lane-background) 72%, var(--surface));
     border-color: color-mix(in srgb, var(--lane-color) 24%, var(--border));
     box-shadow: 0 4px 12px rgba(0, 0, 0, .16);
 }
@@ -2059,12 +2059,23 @@ html[data-theme="dark"] .tracker-panel .job-card {
     color: var(--text-secondary);
 }
 
+.tracker-panel .dropzone:has(> .lane-empty) {
+    position: absolute;
+    inset: 44px 0 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 0;
+    padding: 12px;
+}
+
 .tracker-panel .lane-empty {
+    position: relative;
+    bottom: clamp(0px, calc(var(--board-overhang, 0px) + var(--tracker-bottom-clearance, 0px)), calc(100% - 4rem));
     display: grid;
     place-items: center;
     align-content: center;
     gap: 13px;
-    min-height: 245px;
     margin: 0;
     color: var(--text-muted);
 }

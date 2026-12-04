@@ -7,6 +7,8 @@ export type PageContextResult = CapturedPageContext | { error: string };
 export async function readPageContext(waitMs = 3_000): Promise<PageContextResult> {
   const pageUrl = new URL(window.location.href);
   const isLinkedInJob = /(^|\.)linkedin\.com$/i.test(pageUrl.hostname) && /^\/jobs(?:\/|$)/.test(pageUrl.pathname);
+  const isIndeedJob = /(^|\.)indeed\.com$/i.test(pageUrl.hostname) &&
+    (/^\/(?:jobs|viewjob)\/?$/.test(pageUrl.pathname) || pageUrl.pathname.startsWith("/q-"));
   const isCareerTakesJob = /^(?:www\.)?careertakes\.ai$/i.test(pageUrl.hostname) && /^\/jobs\/apply\/?$/.test(pageUrl.pathname);
   const byteDanceJobId = /^(?:www\.)?joinbytedance\.com$/i.test(pageUrl.hostname)
     ? pageUrl.pathname.match(/^\/search\/(\d+)\/?$/)?.[1] : null;
@@ -389,6 +391,49 @@ export async function readPageContext(waitMs = 3_000): Promise<PageContextResult
       } catch { /* Ignore malformed or unrelated page payloads. */ }
     }
     return { error: "Wait for the Work at a Startup job details to finish loading, then capture again." };
+  }
+
+  if (isIndeedJob) {
+    const standalone = /^\/viewjob\/?$/.test(pageUrl.pathname);
+    const expectedKey = pageUrl.searchParams.get(standalone ? "jk" : "vjk");
+    const deadline = Date.now() + Math.max(0, Math.min(waitMs, 3_000));
+    let previousSnapshot = "";
+    do {
+      if (window.location.href !== pageUrl.href) break;
+      const root = standalone ? document.body : document.querySelector("#jobsearch-ViewjobPaneWrapper");
+      const panel = root?.querySelector('[data-testid="viewjob-main-content"]') ?? root;
+      let snapshot: CapturedPageContext | null = null;
+      if (panel && !panel.closest("[aria-busy='true']")) {
+        const title = text(first(panel, ['[data-testid="vj-job-title"]', ".jobsearch-JobInfoHeader-title"]));
+        const companyLink = first(panel, ['[data-testid="company-info-metadata"] a[href*="/cmp/"]']);
+        const company = text(companyLink ?? first(panel, [
+          '[data-testid="inlineHeader-companyName"]', '[data-testid="company-name"]',
+        ]));
+        const metadata = panel.querySelector('[data-testid="company-info-metadata"]');
+        const location = text(first(panel, ['[data-testid="job-location"]', '[data-testid="inlineHeader-companyLocation"]'])) ||
+          Array.from(metadata?.querySelectorAll('[dir="ltr"]') ?? []).filter(visible).map(text)
+            .find((value) => /,\s*[A-Z]{2}(?:\s+\d{5}(?:-\d{4})?)?$|^(?:fully )?remote$/i.test(value));
+        const description = first(panel, [".simple-job-description-html", "#jobDescriptionText"]);
+        const panelKey = companyLink instanceof HTMLAnchorElement
+          ? new URLSearchParams(companyLink.search).get("fromjk") : null;
+        const jobKey = panelKey || (standalone ? expectedKey : null);
+        if (title && description && jobKey && /^[a-f\d]{16}$/i.test(jobKey) &&
+          (!expectedKey || expectedKey === jobKey)) {
+          snapshot = {
+            sourceUrl: new URL(`/viewjob?jk=${jobKey}`, pageUrl).href,
+            pageTitle: title,
+            rawText: [`Job title: ${title}`, company && `Company: ${company}`, location && `Location: ${location}`,
+              descriptionText(description)].filter(Boolean).join("\n"),
+          };
+        }
+      }
+      const fingerprint = snapshot ? JSON.stringify(snapshot) : "";
+      if (snapshot && (waitMs <= 0 || fingerprint === previousSnapshot)) return snapshot;
+      previousSnapshot = fingerprint;
+      if (Date.now() >= deadline) break;
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
+    } while (Date.now() <= deadline);
+    return { error: "JobHazel could not identify the displayed Indeed posting. Open the intended job in its own tab and try again." };
   }
 
   if (!isLinkedInJob) {

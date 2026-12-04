@@ -47,7 +47,8 @@ type TimelineRange = "6-weeks" | "6-months";
 
 type TimelineDatum = {
     id: string;
-    label: string;
+    startLabel: string;
+    endLabel: string;
     accessibleLabel: string;
     color: string;
     value: number;
@@ -493,6 +494,12 @@ function buildApplicationTimeline(
     const currentPeriodStart = isWeekly
         ? getStartOfWeek(now)
         : new Date(now.getFullYear(), now.getMonth(), 1);
+    const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+    const fullDate = new Intl.DateTimeFormat(undefined, {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+    });
     const segments = Array.from({ length: 6 }, (_, index) => {
         const periodsAgo = 5 - index;
         const start = isWeekly
@@ -512,17 +519,15 @@ function buildApplicationTimeline(
             : new Date(start.getFullYear(), start.getMonth() + 1, 1);
 
         if (isWeekly) end.setDate(start.getDate() + 7);
+        const lastDay = new Date(end.getTime() - 1);
 
         return {
             id: start.toISOString(),
             start: start.getTime(),
             end: end.getTime(),
-            label: start.toLocaleDateString(undefined, isWeekly
-                ? { month: "short", day: "numeric" }
-                : { month: "short" }),
-            accessibleLabel: start.toLocaleDateString(undefined, isWeekly
-                ? { month: "long", day: "numeric", year: "numeric" }
-                : { month: "long", year: "numeric" }),
+            startLabel: shortDate.format(start),
+            endLabel: shortDate.format(lastDay),
+            accessibleLabel: fullDate.formatRange(start, lastDay),
             color: "var(--green)",
             value: 0,
         };
@@ -653,6 +658,15 @@ function ChartGrid({
     );
 }
 
+function TimelineRangeLabel({ datum, x, y }: { datum: TimelineDatum; x: number; y: number }) {
+    return (
+        <text className="pipeline-chart-label" x={x} y={y} textAnchor="middle">
+            <tspan>{datum.startLabel}–</tspan>
+            <tspan x={x} dy={12}>{datum.endLabel}</tspan>
+        </text>
+    );
+}
+
 function PipelineBarChart({
     data,
     size,
@@ -703,22 +717,11 @@ function PipelineBarChart({
                             >
                                 {stage.value}
                             </text>
-                            <text
-                                className="pipeline-chart-label"
+                            <TimelineRangeLabel
+                                datum={stage}
                                 x={labelX}
                                 y={layout.baseline + 24}
-                                textAnchor="middle"
-                            >
-                                {stage.label.split(" ").map((word, wordIndex) => (
-                                    <tspan
-                                        key={word}
-                                        x={labelX}
-                                        dy={wordIndex === 0 ? 0 : 12}
-                                    >
-                                        {word}
-                                    </tspan>
-                                ))}
-                            </text>
+                            />
                         </g>
                     );
                 })}
@@ -774,22 +777,11 @@ function PipelineLineChart({
                         >
                             {point.value}
                         </text>
-                        <text
-                            className="pipeline-chart-label"
+                        <TimelineRangeLabel
+                            datum={point}
                             x={point.x}
                             y={layout.baseline + 24}
-                            textAnchor="middle"
-                        >
-                            {point.label.split(" ").map((word, wordIndex) => (
-                                <tspan
-                                    key={word}
-                                    x={point.x}
-                                    dy={wordIndex === 0 ? 0 : 12}
-                                >
-                                    {word}
-                                </tspan>
-                            ))}
-                        </text>
+                        />
                     </g>
                 ))}
             </g>
