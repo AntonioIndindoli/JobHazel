@@ -2,7 +2,6 @@
 
 import {
     sankey,
-    sankeyLinkHorizontal,
     type SankeyGraph,
     type SankeyLink,
     type SankeyNode,
@@ -72,11 +71,14 @@ const NODE_COLUMN: Record<PipelineNodeId, number> = {
     WITHDRAWN: 2,
 };
 
+// Direct rejections pass above Interview and direct withdrawals pass below it.
+// Offer is reached only through Interview, so it sits between the two exits.
+// This keeps ribbons in the same vertical order at both ends of each span.
 const NODE_ORDER: Record<PipelineNodeId, number> = {
     APPLIED: 0,
-    INTERVIEWING: 0,
-    OFFER: 0,
-    REJECTED: 1,
+    REJECTED: 0,
+    INTERVIEWING: 1,
+    OFFER: 1,
     WITHDRAWN: 2,
     NO_RESPONSE: 3,
 };
@@ -308,7 +310,26 @@ function compareLinks(
     return getSankeyEndOrder(first.source) - getSankeyEndOrder(second.source);
 }
 
-function buildPipelineSankey(
+export function sankeyRibbonPath({
+    source, target, y0 = 0, y1 = 0, width = 0,
+}: SankeyLink<PipelineNodeDatum, PipelineLinkDatum>) {
+    if (typeof source !== "object" || typeof target !== "object") return;
+
+    // All ribbons in a span use the same horizontal controls. Interpolating
+    // their top and bottom edges preserves the ordered intervals at each end.
+    const x0 = (source.x0 ?? 0) + SANKEY_NODE_WIDTH / 2;
+    const x1 = (target.x0 ?? 0) + SANKEY_NODE_WIDTH / 2;
+    const midX = (x0 + x1) / 2;
+    const sourceTop = y0 - width / 2;
+    const sourceBottom = y0 + width / 2;
+    const targetTop = y1 - width / 2;
+    const targetBottom = y1 + width / 2;
+
+    return `M${x0},${sourceTop} C${midX},${sourceTop} ${midX},${targetTop} ${x1},${targetTop} ` +
+        `L${x1},${targetBottom} C${midX},${targetBottom} ${midX},${sourceBottom} ${x0},${sourceBottom} Z`;
+}
+
+export function buildPipelineSankey(
     applications: Application[],
     historyByApp: Record<string, ActivityLog[]>,
     size: SankeySize | null,
@@ -376,8 +397,7 @@ function buildPipelineSankey(
         }
 
         // Sankey links that skip a layer can pass through nodes in that layer.
-        // Insert a zero-width routing node so every edge advances one column at
-        // a time and participates in the layout's collision avoidance.
+        // Reserve its place in the middle column with an invisible node.
         const routingNodeId = `ROUTE:${source}:${target}`;
         routingNodes.push({
             id: routingNodeId,
@@ -440,7 +460,9 @@ function buildPipelineSankey(
         sankey<PipelineNodeDatum, PipelineLinkDatum>()
             .nodeId((node) => node.id)
             .nodeWidth(SANKEY_NODE_WIDTH)
-            .nodePadding(nodePadding)
+            // Up to four nodes share a column. Leave room for their ribbons
+            // even when the chart is short.
+            .nodePadding(Math.min(nodePadding, (layoutBottom - layoutTop) / 4))
             .nodeAlign((node, columns) =>
                 Math.min(node.column, columns - 1)
             )
@@ -456,15 +478,6 @@ function buildPipelineSankey(
 
     // Move nodes apart vertically.
     spreadSankeyNodes(graph, layoutTop, layoutBottom);
-
-    // Routing nodes affect vertical layout but should not appear as an extra
-    // stage. Collapse them horizontally so their two link segments join.
-    graph.nodes.forEach((node) => {
-        if (!node.isRoutingNode) return;
-        const midpoint = ((node.x0 ?? 0) + (node.x1 ?? 0)) / 2;
-        node.x0 = midpoint;
-        node.x1 = midpoint;
-    });
 
     // Recalculate where the links connect after moving the nodes.
     sankeyGenerator.update(graph);
@@ -857,10 +870,6 @@ export function PipelineVisualization({
     const timelineRangeOption =
         TIMELINE_RANGE_OPTIONS.find((option) => option.value === timelineRange) ??
         TIMELINE_RANGE_OPTIONS[0];
-    const linkPath = useMemo(
-        () => sankeyLinkHorizontal<PipelineNodeDatum, PipelineLinkDatum>(),
-        [],
-    );
 
     return (
         <section className="pipeline-graph" aria-labelledby="pipeline-heading">
@@ -941,9 +950,8 @@ export function PipelineVisualization({
                                         return (
                                             <path
                                                 key={`${sourceId}-${targetId}`}
-                                                d={linkPath(link) ?? undefined}
-                                                stroke={link.color}
-                                                strokeWidth={Math.max(1, link.width ?? 1)}
+                                                d={sankeyRibbonPath(link)}
+                                                fill={link.color}
                                                 className="sankey-link"
                                             >
                                                 <title>{`${link.label}: ${link.value}`}</title>

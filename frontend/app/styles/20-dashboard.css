@@ -414,23 +414,22 @@
 }
 
 .sankey-link {
-    fill: none;
-    stroke-opacity: .48;
+    fill-opacity: .48;
     mix-blend-mode: multiply;
-    transition: stroke-opacity .15s ease;
+    transition: fill-opacity .15s ease;
 }
 
 .sankey-link:hover {
-    stroke-opacity: .72;
+    fill-opacity: .72;
 }
 
 html[data-theme="dark"] .sankey-link {
-    stroke-opacity: .3;
+    fill-opacity: .3;
     mix-blend-mode: normal;
 }
 
 html[data-theme="dark"] .sankey-link:hover {
-    stroke-opacity: .54;
+    fill-opacity: .54;
 }
 
 .sankey-node rect {
