@@ -26,6 +26,13 @@ globalThis.chrome = {
     },
     session: {
       get: async () => ({ ...captures }),
+      set: async (entries) => {
+        for (const [key, newValue] of Object.entries(entries)) {
+          const oldValue = captures[key];
+          captures[key] = newValue;
+          storageListener?.({ [key]: { oldValue, newValue } }, "session");
+        }
+      },
       remove: async (key) => {
         delete captures[key];
         storageListener?.({ [key]: {} }, "session");
@@ -79,9 +86,9 @@ globalThis.fetch = async (url, init) => {
   }
   throw new Error(`Unexpected request: ${url}`);
 };
-function addCapture(id) {
+function addCapture(id, ownerId = session.user.id) {
   const key = `jobhazel.capture.${id}`;
-  captures[key] = { capture: {
+  captures[key] = { ownerId, capture: {
     version: 1, captureId: id, createdAt: Date.now(), sourceUrl: "https://jobs.example.com/role",
     sourceDomain: "jobs.example.com", pageTitle: "Engineer", rawText: "Description", warnings: [],
   }, expiresAt: Date.now() + 100_000 };
@@ -98,8 +105,14 @@ async function settle(predicate) {
 function visible(view) { return !node(`${view}-view`).classList.contains("hidden"); }
 
 test("production panel keeps retry controls, serializes capture/save, and recovers expired sessions", async () => {
+  const otherKey = addCapture("123e4567-e89b-42d3-a456-426614174004", "someone-else");
   await import("../dist/production/side-panel.js");
   await settle(() => visible("ready") && !node("autofill-current").disabled);
+  await tick();
+  assert.equal(draftRequests, 0, "Opening with another user's pending capture must not send a draft");
+  storageListener({ [otherKey]: { newValue: captures[otherKey] } }, "session");
+  await tick();
+  assert.equal(draftRequests, 0);
   assert.equal(node("autofill-panel").classList.contains("hidden"), false);
   assert.equal(node("extract-panel").classList.contains("hidden"), true);
   assert.equal(node("account-bar").classList.contains("hidden"), false);
@@ -206,4 +219,22 @@ test("production panel keeps retry controls, serializes capture/save, and recove
   await settle(() => visible("ready") && !captures[thirdKey]);
   await tick();
   assert.ok(visible("ready"), "An expired queued capture must leave the panel usable");
+
+  const beforeApproval = draftRequests;
+  const discardedKey = addCapture("123e4567-e89b-42d3-a456-426614174005", null);
+  storageListener({ [discardedKey]: { newValue: captures[discardedKey] } }, "session");
+  await settle(() => !node("pending-approval").classList.contains("hidden"));
+  node("discard-pending").dispatch("click");
+  await settle(() => !captures[discardedKey]);
+  assert.equal(draftRequests, beforeApproval);
+
+  const unsignedKey = addCapture("123e4567-e89b-42d3-a456-426614174006", null);
+  storageListener({ [unsignedKey]: { newValue: captures[unsignedKey] } }, "session");
+  await settle(() => !node("pending-approval").classList.contains("hidden"));
+  assert.equal(draftRequests, beforeApproval, "Signed-out captures require approval");
+  node("send-pending").dispatch("click");
+  await settle(() => visible("review") && !node("resumeVersionId").disabled);
+  assert.equal(draftRequests, beforeApproval + 1);
+  assert.equal(captures[unsignedKey].ownerId, session.user.id);
+  assert.equal(captures[otherKey].ownerId, "someone-else");
 });

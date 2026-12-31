@@ -521,6 +521,8 @@ export default function MainPage() {
         try {
             localStorage.removeItem(ACCESS_TOKEN_KEY);
             localStorage.removeItem(USER_EMAIL_KEY);
+            // Remove the earlier, persistent cache of free-text application locations.
+            localStorage.removeItem("application-map:nominatim-geocoding:v1");
         } catch { /* Cookie authentication also works with browser storage disabled. */ }
         async function verifySession() {
             if (ignore || revision !== authRevision.current) return;
@@ -667,6 +669,8 @@ export default function MainPage() {
 
     function clearSession(nextMessage: string) {
         authRevision.current++;
+        try { sessionStorage.removeItem("application-map:nominatim-geocoding:v1"); }
+        catch { /* Storage may be disabled. */ }
         clearExtensionCaptureState();
         setToken("");
         setUserEmail("");
@@ -810,6 +814,19 @@ export default function MainPage() {
         }
     }
 
+    async function clearImportDrafts(): Promise<AccountActionResult> {
+        try {
+            const response = await authedFetch("/imports/drafts", { method: "DELETE" });
+            if (response.status === 204) {
+                closeImportDrawer();
+                return { ok: true, message: "Import drafts cleared." };
+            }
+        } catch {
+            // A failed request or lost response must not look like a confirmed deletion.
+        }
+        return { ok: false, message: "Could not confirm draft removal. Try again." };
+    }
+
     async function deleteUserAccount(passwordConfirmation: string): Promise<AccountActionResult> {
         try {
             const res = await authedFetch("/auth/account", {
@@ -821,7 +838,7 @@ export default function MainPage() {
                 return { ok: false, message: data.message ?? "Account deletion failed." };
             }
 
-            clearSession("Your account and all associated data were deleted.");
+            clearSession("Your JobHazel account was deleted.");
             return { ok: true, message: "Account deleted." };
         } catch {
             return { ok: false, message: "Could not connect to the server." };
@@ -1307,6 +1324,11 @@ export default function MainPage() {
     }
 
     function applyImportDraftResult(result: ImportDraftResult) {
+        if (result.importDraft.convertedAt) {
+            closeImportDrawer();
+            setMessage("This import was already saved. Check Applications.");
+            return;
+        }
         setImportDraft(result.importDraft);
         setImportReview(buildImportReview(result.importDraft));
         setParserDebug(result.parserDebug);
@@ -2307,6 +2329,7 @@ export default function MainPage() {
                     name={accountName}
                     onDeleteAccount={deleteUserAccount}
                     onExport={exportAccountData}
+                    onClearDrafts={clearImportDrafts}
                     onPasswordChange={changeAccountPassword}
                     onProfileSave={saveAccountProfile}
                     onReturnToDashboard={() => setCurrentView("dashboard")}

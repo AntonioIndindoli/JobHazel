@@ -17,6 +17,12 @@ import { errorHandler, notFoundHandler } from "./middleware/error.middleware.js"
 
 export function createApp() {
   const app = express();
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    next();
+  });
   // Only trust explicitly configured proxy addresses/subnets, never arbitrary X-Forwarded-For.
   if (process.env.TRUST_PROXY) {
     app.set("trust proxy", process.env.TRUST_PROXY.split(",").map((value) => value.trim()));

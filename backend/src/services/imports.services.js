@@ -4,6 +4,25 @@ import { normalizeUrl } from "../utils/url.js";
 import { maybeCreateAppliedFollowUpTask } from "./tasks.services.js";
 import { APPLICATION_INCLUDE, withApplicationRelations, lockUserForResumeAssociation, validateResume, logResumeChange } from "./applications.services.js";
 
+// Preserve the conversion receipt for retries without keeping a second copy of the posting.
+const clearedPosting = {
+  sourceUrl: null, sourceDomain: null, pageTitle: null, rawText: null, parsedTitle: null,
+  parsedCompany: null, parsedLocation: null, parsedSalaryMin: null, parsedSalaryMax: null,
+  parsedDescription: null, confidence: null,
+};
+
+export async function clearImportDrafts(userId) {
+  const prisma = await getPrismaAsync();
+  await prisma.$transaction(async (tx) => {
+    await lockUserForResumeAssociation(tx, userId);
+    await tx.importDraft.deleteMany({ where: { userId, convertedAt: null } });
+    await tx.importDraft.updateMany({
+      where: { userId, convertedAt: { not: null } },
+      data: clearedPosting,
+    });
+  });
+}
+
 function decorateDraft(draft) {
   if (!draft) return null;
   const publicDraft = { ...draft };
@@ -169,7 +188,7 @@ export async function convertImportDraft(userId, id, overrides = {}) {
     const convertedAt = new Date();
     const claimed = await tx.importDraft.updateMany({
       where: { id: draft.id, userId, convertedAt: null },
-      data: { convertedAt },
+      data: { ...clearedPosting, convertedAt },
     });
     if (claimed.count !== 1) {
       const current = await tx.importDraft.findFirst({ where: { id: draft.id, userId } });
@@ -196,7 +215,7 @@ export async function convertImportDraft(userId, id, overrides = {}) {
       include: APPLICATION_INCLUDE,
     });
 
-    const importDraft = { ...draft, convertedAt };
+    const importDraft = { ...draft, ...clearedPosting, convertedAt };
 
     await tx.activityLog.create({
       data: {
@@ -206,7 +225,6 @@ export async function convertImportDraft(userId, id, overrides = {}) {
         message: `Import converted for ${application.title}`,
         metadata: {
           importDraftId: draft.id,
-          sourceUrl: draft.sourceUrl,
           confidence: draft.confidence,
         },
       },

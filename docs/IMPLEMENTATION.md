@@ -31,7 +31,7 @@ Access restrictions and dynamically rendered pages can require pasted text, exte
 
 On LinkedIn, the Chrome side panel captures the selected job's visible details and canonical posting URL. On other sites, it captures the active HTTP(S) page's URL/title and optional selected text. Users can sign in, review/edit a draft, override duplicate warnings, and save without leaving the panel.
 
-Captures are temporarily bounded in extension storage. Capture IDs allow retries to reuse a draft; draft conversion and its application, activity, and generated task commit together. A repeated or concurrent conversion observes the completed draft rather than creating another application.
+Captures expire in extension session storage. A server draft can remain after the local review closes. Conversion clears duplicate posting fields in the same transaction as the application, activity and generated task. A minimal receipt preserves retry protection. Account → Clear import drafts deletes the signed-in user's unconverted drafts and clears posting fields from older converted drafts. Saved applications and activity remain.
 
 Development builds use a checked-in public key for a stable unpacked ID. Production ZIP packaging is implemented, and sessions are isolated by API URL. See [the extension guide](../extension/README.md) for installation, privacy, and workflows; store publication and authenticated production Chrome acceptance remain in [the release checklist](../extension/RELEASE.md).
 
@@ -65,7 +65,7 @@ Provider quotas, scheduler frequency, capacity, and live delivery affect behavio
 
 Most dashboard metrics are calculated in [the frontend analytics module](../frontend/app/lib/application-analytics.ts) from applications, interviews, and activity history. These include pipeline/conversion metrics, source comparisons, and weekly volume. Resume-version performance uses the backend's authenticated `GET /resumes/analytics` aggregation. These are comparisons of recorded outcomes, not resume-content scores.
 
-The geographic map uses Leaflet, external geocoding, and a browser cache. Pipeline charts include D3 Sankey and custom chart components. Kanban uses native browser drag-and-drop handlers. The interface supports dark mode, responsive layouts, and mobile navigation.
+The geographic map loads Leaflet and external map tiles only after users select place names and request the map. Results use a tab cache. Opening Analytics alone does not geocode locations. Pipeline charts include D3 Sankey and custom chart components. Kanban uses native browser drag-and-drop handlers. The interface supports dark mode, responsive layouts, and mobile navigation.
 
 Account export produces JSON; application export produces CSV. Resume exports include metadata, not PDF bytes or private storage credentials.
 

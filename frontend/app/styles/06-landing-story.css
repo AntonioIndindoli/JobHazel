@@ -761,7 +761,9 @@ html[data-theme="dark"] .story-import-demo [data-field="description"] {
     min-height: 44px;
     color: var(--landing-copy);
     font-size: 14px;
-    text-decoration: none;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    font-weight: 650;
 }
 
 .story-footer nav a:hover {

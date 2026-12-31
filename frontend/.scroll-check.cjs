@@ -1,5 +1,5 @@
-const { chromium } = require('@playwright/test');
 (async () => {
+const { chromium } = await import('@playwright/test');
 const browser = await chromium.launch({channel:'msedge'});
 const stamp = '2026-10-17T12:00:00.000Z';
 const apps = Array.from({length:40}, (_,i)=>({id:`a${i}`,title:`Engineer ${i}`,companyName:'Example',status:'APPLIED',dateApplied:stamp,createdAt:stamp,updatedAt:stamp,notes:'Long note. '.repeat(500),description:'Description. '.repeat(300),source:'LinkedIn',location:'Remote'}));

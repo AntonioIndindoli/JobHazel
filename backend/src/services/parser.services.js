@@ -29,6 +29,7 @@ const MAX_FETCH_BYTES = 1_000_000;
 // supplied standard and print pages both exceed the generic 1 MB limit.
 const MAX_CALCAREERS_FETCH_BYTES = 5_000_000;
 const FETCH_TIMEOUT_MS = 10000;
+const IMPORT_AGENT = "JobHazel/1.0 (+https://jobhazel.com/privacy)";
 const TITLE_SEPARATOR_PATTERN = /\s+(?:[-|]|\u2013|\u2014|\u00b7)\s+/;
 const TITLE_LABEL_PATTERN = /^(?:job\s+title|title|role|position)\s*[:\-]\s*(.+)$/i;
 const TITLE_LABEL_ONLY_PATTERN = /^(?:job\s+title|title|role|position)$/i;
@@ -1029,7 +1030,7 @@ export async function fetchJobPageData(sourceUrl) {
       responseType: "text",
       headers: {
         accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "user-agent": "JobAppLedger/1.0 (+https://localhost)",
+        "user-agent": IMPORT_AGENT,
       },
       validateStatus: (status) => status >= 200 && status < 400,
     });
@@ -1062,7 +1063,7 @@ export async function fetchJobPageData(sourceUrl) {
       await validateFetchUrl(postingUrl);
       const posting = await axios.get(postingUrl, {
         timeout: FETCH_TIMEOUT_MS, maxRedirects: 0, maxContentLength: MAX_FETCH_BYTES,
-        responseType: "text", headers: { accept: "text/html" },
+        responseType: "text", headers: { accept: "text/html", "user-agent": IMPORT_AGENT },
         validateStatus: (status) => status === 200,
       });
       extracted = extractJobPageDataFromHtml(String(posting.data ?? ""), postingUrl);
@@ -1093,7 +1094,7 @@ export async function fetchJobPageData(sourceUrl) {
         maxRedirects: 0,
         maxContentLength: MAX_FETCH_BYTES,
         responseType: "json",
-        headers: { accept: "application/json" },
+        headers: { accept: "application/json", "user-agent": IMPORT_AGENT },
         validateStatus: (status) => status === 200,
       });
       const job = jobResponse.data;
@@ -1820,7 +1821,6 @@ export function parseJobDescription(input = {}) {
       fetchResult: input.fetchResult,
       extractionUrl,
     });
-    console.info("[parser:job-description]", JSON.stringify(result.debug, null, 2));
   }
 
   return result;

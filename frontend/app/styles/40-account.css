@@ -803,6 +803,8 @@
     grid-column: 1 / -1;
 }
 
+.account-section-heading p a { text-decoration: underline; text-underline-offset: 2px; }
+
 .account-actions {
     display: flex;
     justify-content: space-between;

@@ -17,7 +17,7 @@ export function LandingScreenshot({ name, alt, caption, fullPage = false }: Land
     const screenshot = screenshots[name];
 
     return (
-        <figure className="story-screenshot">
+        <figure className="story-screenshot" aria-label={caption}>
             <div className="story-screenshot-frame">
                 {missing ? (
                     <div className="story-screenshot-placeholder" role="img" aria-label={alt}>

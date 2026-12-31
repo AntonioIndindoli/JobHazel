@@ -78,11 +78,12 @@ export function ImportDrawer({
                             </button>
                             <div>
                                 <h2 id="import-drawer-title">Import job</h2>
-                                <p>Paste the posting details and create a review draft.</p>
+                                <p>Use only public postings you have permission to import. Leave out private links, sign-in codes and personal details.</p>
                             </div>
                         </header>
                         <section className="form-section">
                             <h3>Posting source</h3>
+                            <p>Without posting text, JobHazel may request the URL from the job site. Creating a draft stores it in your account even if you close this window. You can clear drafts in Account.</p>
                             <label>
                                 Job URL
                                 <input
@@ -148,7 +149,7 @@ export function ImportDrawer({
                                 Cancel
                             </button>
                             <button className="primary" disabled={isImportSubmitting}>
-                                {isImportSubmitting ? "Creating..." : "Create draft"}
+                                {isImportSubmitting ? "Creating..." : importCapture.sourceUrl.trim() && !importCapture.rawText.trim() ? "Fetch link and create draft" : "Create draft"}
                             </button>
                         </footer>
                     </form>

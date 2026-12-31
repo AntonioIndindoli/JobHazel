@@ -25,6 +25,17 @@ function renderAuthPanel(mode: Mode = "login", overrides: { message?: string; me
 }
 
 describe("AuthPanel", () => {
+    it("requires an unchecked terms box and exposes both documents at signup", async () => {
+        renderAuthPanel("signup");
+        const agreement = screen.getByRole("checkbox", { name: /I agree to the Terms of Use/ }) as HTMLInputElement;
+        expect(agreement.checked).toBe(false);
+        expect(agreement.form?.checkValidity()).toBe(false);
+        expect(screen.getByRole("link", { name: "Terms of Use" }).getAttribute("href")).toBe("/terms");
+        expect(screen.getByRole("link", { name: "Privacy Policy" }).getAttribute("href")).toBe("/privacy");
+        await userEvent.click(agreement);
+        expect(agreement.form?.checkValidity()).toBe(true);
+    });
+
     it.each(["login", "signup"] as const)("toggles password visibility in %s mode", async (mode) => {
         renderAuthPanel(mode);
         const password = screen.getByLabelText("Password") as HTMLInputElement;

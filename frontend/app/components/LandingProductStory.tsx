@@ -37,12 +37,12 @@ export function LandingProductStory({ onGetStarted }: { onGetStarted: () => void
                         <div className="story-feature-copy" data-reveal>
                             <span className="story-eyebrow">Save</span>
                             <h3 id="story-save-title">Easy job imports.</h3>
-                            <p>Paste a job link. JobHazel extracts the details for you to review and save to your portfolio.</p>
+                            <p>Paste a supported public job link or posting text you have permission to use. Review the details before you save.</p>
                             <aside className="story-extension-card" aria-labelledby="story-extension-title">
                                 <div>
-                                    <h4 id="story-extension-title">Save directly from Chrome.</h4>
-                                    <p>Our extension captures the posting so you can review and save without leaving the page.</p>
-                                    <span className="story-extension-status">Chrome Web Store launch coming soon</span>
+                                    <h4 id="story-extension-title">Chrome extension preview</h4>
+                                    <p>Capturing a posting from a tab and filling supported contact fields require the separate Chrome extension. You review and submit each application yourself.</p>
+                                    <span className="story-extension-status">Not yet listed in the Chrome Web Store</span>
                                 </div>
                             </aside>
                         </div>
@@ -77,10 +77,10 @@ export function LandingProductStory({ onGetStarted }: { onGetStarted: () => void
                         <div className="story-feature-copy" data-reveal>
                             <span className="story-eyebrow">Learn</span>
                             <h3 id="story-learn-title">See which job sources get responses.</h3>
-                            <p>Compare response rates by job source to see where your applications are getting noticed.</p>
+                            <p>Compare response rates by job source. The charts here use fictional applications to show how the comparison works.</p>
                         </div>
                         <div className="story-visual story-insights-visual" data-reveal>
-                            <LandingScreenshot name="analytics" alt="Example comparison of 72 submitted applications: Indeed has eight responses from 30 submissions, LinkedIn five from 24, and company websites three from 18" caption="72 submitted applications" />
+                            <LandingScreenshot name="analytics" alt="Example comparison of 72 submitted applications: Indeed has eight responses from 30 submissions, LinkedIn five from 24, and company websites three from 18" caption="72 submitted applications · Example data" />
                         </div>
                     </article>
                     <article className="story-chapter story-learn story-workspace" id="resume-insights" aria-labelledby="story-resume-title">
@@ -106,6 +106,10 @@ export function LandingProductStory({ onGetStarted }: { onGetStarted: () => void
 
             <footer className="story-footer story-container">
                 <a className="landing-brand" href="#top"><Image src="/JobHazelIcon.png" alt="" width={32} height={32} /><span>JobHazel</span></a>
+                <nav aria-label="Legal">
+                    <a href="/privacy">Privacy Policy</a>
+                    <a href="/terms">Terms of Use</a>
+                </nav>
                 <span className="story-copyright">© {new Date().getFullYear()} JobHazel</span>
             </footer>
         </div>

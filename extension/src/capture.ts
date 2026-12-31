@@ -19,6 +19,8 @@ export type CapturedPageContext = {
 export type StoredCapture = {
   capture: JobCapture;
   expiresAt: number;
+  // null means captured while signed out. Older, unscoped records are only pruned.
+  ownerId?: string | null;
   destinationTabId?: number;
 };
 
@@ -52,6 +54,13 @@ export function buildJobCapture(
     throw new CaptureError("UNSUPPORTED_PAGE", "JobHazel can capture only HTTP and HTTPS pages.");
   }
 
+  const privateParameter = /^(access_token|refresh_token|id_token|password|sessionid|session_token|x-amz-signature|x-goog-signature)$/i;
+  let privateLink = Boolean(parsedUrl.username || parsedUrl.password);
+  parsedUrl.searchParams.forEach((_value, key) => { if (privateParameter.test(key)) privateLink = true; });
+  if (privateLink) {
+    throw new CaptureError("UNSUPPORTED_PAGE", "Use a public posting without credentials or private access links.");
+  }
+  parsedUrl.hash = "";
   const sourceUrl = parsedUrl.toString();
   if (sourceUrl.length > CAPTURE_LIMITS.sourceUrl) {
     throw new CaptureError("PAYLOAD_TOO_LARGE", "This page URL is too long to import into JobHazel.");
@@ -90,6 +99,18 @@ export function isStoredCapture(value: unknown): value is StoredCapture {
       typeof record.capture.createdAt === "number" &&
       typeof record.expiresAt === "number",
   );
+}
+
+export function latestCapture(
+  values: Record<string, unknown>,
+  ownerId: string,
+  now = Date.now(),
+): { key: string; record: StoredCapture } | null {
+  const entry = Object.entries(values)
+    .filter((entry): entry is [string, StoredCapture] => entry[0].startsWith(CAPTURE_STORAGE_PREFIX) && isStoredCapture(entry[1]))
+    .filter(([, record]) => record.expiresAt > now && (record.ownerId === null || record.ownerId === ownerId))
+    .sort((left, right) => right[1].capture.createdAt - left[1].capture.createdAt)[0];
+  return entry ? { key: entry[0], record: entry[1] } : null;
 }
 
 export function selectCaptureKeysToRemove(

@@ -27,6 +27,15 @@ function validate({ body, idempotencyKey }) {
   return { req, nextCalled, response };
 }
 
+test("rejects credential-bearing URLs even when the caller supplies text", () => {
+  for (const sourceUrl of ["https://user:password@example.com/jobs", "https://example.com/?access_token=private", "https://example.com/?X-Amz-Signature=private"]) {
+    const result = validate({ body: { sourceUrl, rawText: "Job description" } });
+    assert.equal(result.nextCalled, false);
+    assert.equal(result.response.status, 400);
+    assert.match(result.response.payload.message, /public job posting/);
+  }
+});
+
 test("create draft validator accepts a UUID idempotency header", () => {
   const captureId = "123e4567-e89b-42d3-a456-426614174000";
   const result = validate({

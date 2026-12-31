@@ -35,6 +35,8 @@ After updating, reload JobHazel once in `chrome://extensions` and confirm versio
 
 Sessions are scoped to their API URL. Upgrading from the older unscoped session format requires one sign-in; a development credential is never reused against production. Temporary connection failures preserve the session and capture, and let you retry.
 
+Signed-in captures are queued for the account that started them. Signed-out captures require confirmation in the panel before the first upload. Discard any unfamiliar pending capture on a shared computer. Re-capture older jobs if their queue entries predate account tracking. Clearing a local capture does not erase a draft already sent to the API. The website's Account page can clear draft contents.
+
 The deployed API must include the capture body-size fix before release. `verify:production` checks public readiness, extension CORS and auth route availability, origin rejection, and the maximum capture size using anonymous requests. It creates no accounts, drafts or applications and sends no email. It does not replace signing in and saving with an authorized test account in Chrome. See [the release checklist](RELEASE.md).
 
 ## LinkedIn job lists

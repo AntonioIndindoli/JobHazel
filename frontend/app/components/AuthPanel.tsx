@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 import { AppIcon } from "./AppIcon";
 import type { AuthStatus, Mode } from "../lib/types";
@@ -40,19 +40,17 @@ export function AuthPanel({
     onResendVerification,
 }: AuthPanelProps) {
     const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+    const dialogRef = useRef<HTMLDialogElement>(null);
 
-    useEffect(() => {
-        function closeOnEscape(event: KeyboardEvent) {
-            if (event.key === "Escape" && !isSubmitting) onClose();
-        }
-
-        document.addEventListener("keydown", closeOnEscape);
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        dialog?.showModal();
         document.body.classList.add("auth-modal-open");
         return () => {
-            document.removeEventListener("keydown", closeOnEscape);
+            dialog?.close();
             document.body.classList.remove("auth-modal-open");
         };
-    }, [onClose, isSubmitting]);
+    }, []);
 
     const isChecking = authStatus === "checking" || isSubmitting;
     const pendingLabel = isSubmitting
@@ -66,12 +64,11 @@ export function AuthPanel({
     }
 
     return (
-        <div className="auth-modal-backdrop" role="presentation" onMouseDown={() => { if (!isSubmitting) onClose(); }}>
+        <dialog ref={dialogRef} className="auth-modal-backdrop" aria-labelledby="auth-title"
+            onCancel={event => { event.preventDefault(); if (!isSubmitting) onClose(); }}
+            onMouseDown={() => { if (!isSubmitting) onClose(); }}>
             <section
                 className="auth-panel"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="auth-title"
                 onMouseDown={(event) => event.stopPropagation()}
             >
                 <button type="button" className="auth-close" aria-label="Close" disabled={isSubmitting} onClick={onClose}>
@@ -174,6 +171,12 @@ export function AuthPanel({
                         </span>
                     </div>}
                     {mode === "login" && <button type="button" className="auth-text-action" disabled={isChecking} onClick={() => changeMode("forgot")}>Forgot password?</button>}
+                    {mode === "signup" && <div className="auth-agreement">
+                        <input id="terms-accepted" name="termsAccepted" type="checkbox" required disabled={isChecking} />
+                        <label htmlFor="terms-accepted">
+                            I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Use</a> and have read the <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+                        </label>
+                    </div>}
                     <button className="auth-submit" disabled={isChecking}>
                         {isChecking && <span className="auth-spinner" aria-hidden="true" />}
                         {isChecking ? pendingLabel : { signup: "Create my account", login: "Sign in", forgot: "Send reset code", reset: "Reset password" }[mode]}
@@ -184,8 +187,10 @@ export function AuthPanel({
                 </form>}
                 <p className="auth-progress" role="status" aria-live="polite">{isChecking ? `${pendingLabel} This may take a moment.` : ""}</p>
                 {(mode === "forgot" || mode === "reset") && <button type="button" className="auth-back" disabled={isChecking} onClick={() => changeMode("login")}>Back to sign in</button>}
-                <p className="auth-terms">By continuing, you agree to use JobHazel responsibly.</p>
+                {mode !== "signup" && <p className="auth-terms">
+                    <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Use</a>
+                </p>}
             </section>
-        </div>
+        </dialog>
     );
 }

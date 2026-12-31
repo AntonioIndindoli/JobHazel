@@ -16,6 +16,7 @@ type AccountViewProps = {
     email: string;
     memberSince: string;
     name: string;
+    onClearDrafts: () => Promise<AccountActionResult>;
     onDeleteAccount: (password: string) => Promise<AccountActionResult>;
     onExport: (format: "json" | "csv") => Promise<AccountActionResult>;
     onPasswordChange: (values: {
@@ -49,6 +50,7 @@ export function AccountView({
     email,
     memberSince,
     name,
+    onClearDrafts,
     onDeleteAccount,
     onExport,
     onPasswordChange,
@@ -63,6 +65,8 @@ export function AccountView({
     const [confirmPassword, setConfirmPassword] = useState("");
     const [deletePassword, setDeletePassword] = useState("");
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+    const [confirmDrafts, setConfirmDrafts] = useState(false);
+    const [draftStatus, setDraftStatus] = useState<SectionStatus>(null);
     const [activePanel, setActivePanel] = useState<AccountPanel>(null);
     const [busyAction, setBusyAction] = useState<string | null>(null);
     const [profileStatus, setProfileStatus] = useState<SectionStatus>(null);
@@ -254,8 +258,8 @@ export function AccountView({
                     </div>
                     <div className="account-export-options">
                         <div>
-                            <strong>Complete archive</strong>
-                            <span>All account and job-search data in JSON.</span>
+                            <strong>Workspace records</strong>
+                            <span>JSON includes your profile, job records, drafts and resume details. Download PDF files separately from Resumes.</span>
                             <button
                                 type="button"
                                 className="secondary"
@@ -284,12 +288,39 @@ export function AccountView({
                 </article>
             </div>
 
+            <article className="account-settings-card">
+                <div className="account-section-heading">
+                    <span><AppIcon name="document" size={19} /></span>
+                    <div>
+                        <h2>Privacy and import drafts</h2>
+                        <p><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Use</a></p>
+                    </div>
+                </div>
+                <p>Clear unsaved drafts and leftover posting data in converted drafts. Saved applications and their history stay in place. Close pending extension captures first.</p>
+                {confirmDrafts ? <>
+                    <p>This permanently removes draft content across your account. Any open drafts will stop working.</p>
+                    <div className="account-actions">
+                        <button type="button" className="secondary" disabled={busyAction !== null} onClick={() => setConfirmDrafts(false)}>Cancel</button>
+                        <button type="button" className="danger" disabled={busyAction !== null} onClick={async () => {
+                            setBusyAction("drafts");
+                            setDraftStatus(await onClearDrafts());
+                            setConfirmDrafts(false);
+                            setBusyAction(null);
+                        }}>Confirm clear drafts</button>
+                    </div>
+                </> : <button type="button" className="secondary" disabled={busyAction !== null} onClick={() => {
+                    setDraftStatus(null);
+                    setConfirmDrafts(true);
+                }}>Clear import drafts</button>}
+                {renderStatus(draftStatus)}
+            </article>
+
             <article className="account-danger-zone">
                 <div className="account-section-heading">
                     <span><AppIcon name="warning" size={19} /></span>
                     <div>
                         <h2>Danger zone</h2>
-                        <p>Deleting your account permanently removes every application, interview, task, and contact.</p>
+                        <p>Deletion removes your account, workspace records and stored resume PDFs. Download anything you need first. If you use the Chrome extension, clear its saved autofill details on each device before deleting your account.</p>
                     </div>
                 </div>
                 {!isDeleteOpen ? (

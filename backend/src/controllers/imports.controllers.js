@@ -1,4 +1,9 @@
-import { convertImportDraft, createImportDraft, getImportDraftResult } from "../services/imports.services.js";
+import { clearImportDrafts, convertImportDraft, createImportDraft, getImportDraftResult } from "../services/imports.services.js";
+
+export async function clearImportDraftsController(req, res) {
+  await clearImportDrafts(req.auth.sub);
+  res.status(204).end();
+}
 
 export async function createImportDraftController(req, res) {
   const result = await createImportDraft(req.auth.sub, req.validatedImportDraft);

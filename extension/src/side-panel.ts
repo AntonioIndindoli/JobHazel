@@ -1,6 +1,6 @@
 import { APP_URL, API_URL, BUILD_ENV } from "./config.js";
 import { setupAutofillPanel } from "./autofill-panel.js";
-import { CAPTURE_STORAGE_PREFIX, isStoredCapture, type StoredCapture } from "./capture.js";
+import { CAPTURE_STORAGE_PREFIX, isStoredCapture, latestCapture } from "./capture.js";
 import {
   ApiError,
   createDraft,
@@ -30,6 +30,7 @@ let currentView: View = "loading";
 let captureInFlight = false;
 let saving = false;
 let queuedCaptureKey: string | null = null;
+let pendingApprovalKey: string | null = null;
 let resumesLoading = false;
 
 function element<T extends HTMLElement>(id: string): T {
@@ -97,12 +98,9 @@ function renderAccount(): void {
   element("account-email").textContent = email;
 }
 
-function latestCapture(values: Record<string, unknown>): { key: string; record: StoredCapture } | null {
-  const entry = Object.entries(values)
-    .filter((entry): entry is [string, StoredCapture] => entry[0].startsWith(CAPTURE_STORAGE_PREFIX) && isStoredCapture(entry[1]))
-    .filter(([, record]) => record.expiresAt > Date.now())
-    .sort((left, right) => right[1].capture.createdAt - left[1].capture.createdAt)[0] ?? null;
-  return entry ? { key: entry[0], record: entry[1] } : null;
+function showPendingApproval(key: string | null): void {
+  pendingApprovalKey = key;
+  element("pending-approval").classList.toggle("hidden", !key);
 }
 
 function processQueuedCapture(): void {
@@ -113,23 +111,45 @@ function processQueuedCapture(): void {
   void processLatestCapture();
 }
 
-async function processLatestCapture(): Promise<void> {
+async function processLatestCapture(approvedKey?: string): Promise<void> {
   if (!session || captureInFlight || saving || currentView !== "ready") return;
   captureInFlight = true;
+  showPendingApproval(null);
   try {
+    const ownerId = session.user.id;
     const stored = await chrome.storage.session.get(null);
-    const pending = latestCapture(stored);
+    const pending = latestCapture(approvedKey ? { [approvedKey]: stored[approvedKey] } : stored, ownerId);
     if (!pending || processingCaptureId === pending.record.capture.captureId) {
       queuedCaptureKey = null;
+      if (approvedKey) setError("capture-error", "This capture is no longer available. Capture the job again.");
       return;
     }
     if (queuedCaptureKey === pending.key) queuedCaptureKey = null;
+    selectWorkflow("extract");
+    if (pending.record.ownerId === null && approvedKey !== pending.key) {
+      showPendingApproval(pending.key);
+      return;
+    }
+    if ((await readSession())?.user.id !== ownerId) {
+      queuedCaptureKey = null;
+      setError("capture-error", "Your account changed. Reopen the panel to continue.");
+      return;
+    }
+    if (pending.record.ownerId === null) {
+      await chrome.storage.session.set({ [pending.key]: { ...pending.record, ownerId } });
+    }
     processingCaptureId = pending.record.capture.captureId;
     activeCaptureKey = pending.key;
-    selectWorkflow("extract");
     show("working");
     const response = await createDraft(session, pending.record.capture);
     session = response.session;
+    if (response.result.importDraft.convertedAt) {
+      await chrome.storage.session.remove(pending.key);
+      draft = null; activeCaptureKey = null; processingCaptureId = null;
+      show("ready");
+      setError("capture-error", "This capture was already saved. Check Applications in JobHazel.");
+      return;
+    }
     draft = response.result;
     renderDraft(response.result);
     show("review");
@@ -344,6 +364,18 @@ function renderSaved(application: Application): void {
 }
 
 element("sign-out").addEventListener("click", () => void signOut());
+element("send-pending").addEventListener("click", () => {
+  if (pendingApprovalKey) void processLatestCapture(pendingApprovalKey);
+});
+element("discard-pending").addEventListener("click", () => {
+  const key = pendingApprovalKey;
+  if (!key) return;
+  showPendingApproval(null);
+  void chrome.storage.session.get(key).then(async (stored) => {
+    const record = stored[key];
+    if (isStoredCapture(record) && record.ownerId === null) await chrome.storage.session.remove(key);
+  }).catch(() => setError("capture-error", "Could not discard the pending capture. Reopen the panel and retry."));
+});
 element("retry-resumes").addEventListener("click", () => {
   void loadResumeOptions().catch((error) => {
     if (error instanceof ApiError && error.status === 401) {
@@ -369,7 +401,8 @@ element("cancel-review").addEventListener("click", () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "session") return;
   const addedCapture = Object.entries(changes).find(([key, change]) =>
-    key.startsWith(CAPTURE_STORAGE_PREFIX) && isStoredCapture(change.newValue));
+    key.startsWith(CAPTURE_STORAGE_PREFIX) && !change.oldValue && isStoredCapture(change.newValue) &&
+    (change.newValue.ownerId === null || (session && change.newValue.ownerId === session.user.id)));
   if (!addedCapture) return;
   queuedCaptureKey = addedCapture[0];
   // A toolbar click can capture another posting while this panel stays open.

@@ -14,6 +14,9 @@ body {
     min-width: 320px;
 }
 
+.legal-links { display: flex; gap: 18px; justify-content: center; padding: 12px 0; }
+.legal-links a { color: #165638; font-weight: 600; }
+
 .panel-header {
     position: sticky;
     top: 0;

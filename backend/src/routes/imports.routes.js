@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth.middleware.js";
 import {
+  clearImportDraftsController,
   convertImportDraftController,
   createImportDraftController,
   getImportDraftController,
@@ -10,6 +11,7 @@ import { validateConvertDraftPayload, validateCreateDraftPayload } from "../vali
 const router = Router();
 
 router.use(requireAuth);
+router.delete("/drafts", clearImportDraftsController);
 router.post("/create-draft", validateCreateDraftPayload, createImportDraftController);
 router.get("/:id", getImportDraftController);
 router.post("/:id/convert", validateConvertDraftPayload, convertImportDraftController);

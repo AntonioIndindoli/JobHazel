@@ -15,13 +15,19 @@ function validateLength(value, max, field) {
 
 function validateUrl(value, field) {
   if (!value) return null;
+  let parsed;
   try {
-    const parsed = new URL(value);
+    parsed = new URL(value);
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error();
-    return parsed.toString();
   } catch {
     throw new Error(`${field} must be a valid http or https URL.`);
   }
+  // Avoid storing sign-in links. Some public boards use "token" for a job ID.
+  if (parsed.username || parsed.password || [...parsed.searchParams.keys()].some(key =>
+    /^(access_token|refresh_token|id_token|password|sessionid|session_token|x-amz-signature|x-goog-signature)$/i.test(key))) {
+    throw new Error("Use a public job posting URL without credentials or private access links.");
+  }
+  return parsed.toString();
 }
 
 function parseOptionalInt(value, field) {

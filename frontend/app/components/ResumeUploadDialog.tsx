@@ -253,7 +253,7 @@ export function ResumeUploadDialog({
                     <div>
                         <span className="resume-dialog-eyebrow">New version</span>
                         <h2 id="resume-upload-title">Upload a resume</h2>
-                        <p>Add a PDF you can reuse across applications.</p>
+                        <p>Upload only your own PDF. Remove government ID numbers, financial and medical details, and private information about others.</p>
                     </div>
                     <button
                         type="button"

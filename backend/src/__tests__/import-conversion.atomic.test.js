@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 import { setPrismaForTests } from "../db/prisma.js";
-import { convertImportDraft } from "../services/imports.services.js";
+import { clearImportDrafts, convertImportDraft } from "../services/imports.services.js";
 import { validateConvertDraftPayload } from "../validators/import.validators.js";
 
 afterEach(() => setPrismaForTests(null));
@@ -57,8 +57,28 @@ function fixture() {
   return { get state() { return state; }, failActivity(value) { failActivity = value; } };
 }
 
+test("clearing drafts is scoped to the requesting user and preserves conversion receipts", async () => {
+  const calls = [];
+  const tx = { importDraft: {
+    deleteMany: async args => calls.push(["delete", args]),
+    updateMany: async args => calls.push(["update", args]),
+  } };
+  setPrismaForTests({ $transaction: fn => fn(tx) });
+  await clearImportDrafts("self");
+  assert.deepEqual(calls[0], ["delete", { where: { userId: "self", convertedAt: null } }]);
+  assert.equal(calls[1][0], "update");
+  const { where, data } = calls[1][1];
+  assert.deepEqual(where, { userId: "self", convertedAt: { not: null } });
+  assert.equal(data.rawText, null);
+  assert.equal(data.parsedDescription, null);
+  assert.equal(data.sourceUrl, null);
+  assert.equal("captureId" in data, false);
+  assert.equal("convertedAt" in data, false);
+});
+
 test("concurrent draft conversion produces one application and one activity even with duplicate override", async () => {
   const db = fixture();
+  Object.assign(db.state.draft, { rawText: "raw", parsedDescription: "parsed" });
   const results = await Promise.all(Array.from({ length: 4 }, () => convertImportDraft("user", "draft", { status: "SAVED", allowDuplicate: true })));
   assert.equal(results.filter((value) => value.application).length, 1);
   assert.equal(results.filter((value) => value.alreadyConverted).length, 3);
@@ -66,6 +86,10 @@ test("concurrent draft conversion produces one application and one activity even
   assert.equal(db.state.companies.length, 1);
   assert.equal(db.state.activity.length, 1);
   assert.ok(db.state.draft.convertedAt);
+  assert.equal(db.state.draft.rawText, null);
+  assert.equal(db.state.draft.parsedTitle, null);
+  assert.equal(db.state.draft.parsedDescription, null);
+  assert.equal(db.state.applications[0].description, "parsed");
   assert.equal((await convertImportDraft("user", "draft", { allowDuplicate: true })).alreadyConverted, true);
 });
 

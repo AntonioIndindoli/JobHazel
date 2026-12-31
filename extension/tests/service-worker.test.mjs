@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 
 const values = {};
+let accountId = null;
 let actionListener;
 let messageListener;
 let openedPanelTabId;
@@ -35,6 +36,13 @@ globalThis.chrome = {
     throw new Error("Capture must not use runtime permission requests");
   } }),
   storage: {
+    local: {
+      remove: async () => undefined,
+      get: async (key) => accountId ? { [key]: {
+        user: { id: accountId, email: "test@example.com" },
+        accessToken: "access", refreshToken: "refresh", refreshTokenExpiresAt: "2035-01-01T00:00:00Z",
+      } } : {},
+    },
     session: {
       get: async () => ({ ...values }),
       set: async (entries) => Object.assign(values, entries),
@@ -75,6 +83,7 @@ globalThis.chrome = {
 await import("../dist/development/service-worker.js");
 
 beforeEach(() => {
+  accountId = null;
   for (const key of Object.keys(values)) delete values[key];
   activeTab = { id: 42, windowId: 7, url: "https://jobs.example.com/role/7" };
   scriptError = null;
@@ -93,6 +102,16 @@ test("toolbar capture opens the side panel and never creates a browser tab", asy
   const captures = Object.entries(values).filter(([key]) => key.startsWith("jobhazel.capture."));
   assert.equal(captures.length, 1);
   assert.equal(captures[0][1].capture.pageTitle, "Frontend Engineer");
+  assert.equal(captures[0][1].ownerId, null);
+});
+
+test("a signed-in capture keeps account ownership in extension storage only", async () => {
+  accountId = "account-id";
+  await actionListener(activeTab);
+  const [record] = Object.values(values);
+  assert.equal(record.ownerId, accountId);
+  assert.equal(record.capture.ownerId, undefined);
+  assert.equal(lastInjection.args, undefined);
 });
 
 test("unsupported pages still open the panel without creating a tab", async () => {

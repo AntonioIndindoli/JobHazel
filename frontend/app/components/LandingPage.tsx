@@ -121,10 +121,10 @@ export function LandingPage({
                 <GrowingBranches />
                 <div className="landing-hero-copy landing-hero-entrance">
                     <h1>
-                        All-in-one tool for application autofill and tracking.
+                        Track your job search in one place.
                     </h1>
                     <p>
-                        Easily import jobs, autofill application forms, and track every application in one place.
+                        Save job postings, organize interviews, and see which resume you sent with each application.
                     </p>
                     <div className="landing-hero-actions">
                         <button type="button" className="landing-button" onClick={() => onAuthOpen("signup")}>

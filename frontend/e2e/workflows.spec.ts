@@ -43,6 +43,7 @@ test("signup, invalid verification, recovery, login, reload and logout", async (
     await page.getByRole("tab", { name: "Create account" }).click();
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("checkbox", { name: /I agree to the Terms of Use/ }).check();
     await page.getByRole("button", { name: "Create my account" }).click();
     await page.getByLabel("Verification code").fill("000000");
     await page.getByRole("button", { name: "Verify email", exact: true }).click();

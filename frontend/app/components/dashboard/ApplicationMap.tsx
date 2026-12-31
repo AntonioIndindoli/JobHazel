@@ -61,14 +61,12 @@ const DEFAULT_MAP_CENTER: [number, number] = [20, 0];
 const DEFAULT_MAP_ZOOM = 2;
 const SINGLE_LOCATION_ZOOM = 9;
 const GEOCODE_CACHE_KEY = "application-map:nominatim-geocoding:v1";
-const GEOCODE_CACHE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+const GEOCODE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const GEOCODE_REQUEST_INTERVAL_MS = 1_100;
 
 const GEOCODING_ENDPOINT =
     process.env.NEXT_PUBLIC_GEOCODING_ENDPOINT ??
     "https://nominatim.openstreetmap.org/search";
-const NOMINATIM_CONTACT_EMAIL =
-    process.env.NEXT_PUBLIC_NOMINATIM_CONTACT_EMAIL?.trim() || null;
 const MAP_TILE_URL =
     process.env.NEXT_PUBLIC_MAP_TILE_URL ??
     "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -110,7 +108,9 @@ function getLocationQuery(location: string | null) {
         .replace(/^[,;|\-\s]+|[,;|\-\s]+$/g, "")
         .trim();
 
-    if (!query) return null;
+    // Only offer short place names for review. Never automatically submit a free-text field.
+    if (!/^[\p{L}][\p{L}\p{M} ,.'’\-]{0,79}$/u.test(query) ||
+        /\b(street|avenue|road|building|suite|apartment|floor|drive|boulevard|unit|lane)\b/i.test(query)) return null;
 
     return {
         key: query.toLocaleLowerCase("en-US"),
@@ -136,7 +136,7 @@ function readGeocodeCache() {
     if (typeof window === "undefined") return {} satisfies GeocodeCache;
 
     try {
-        const rawCache = window.localStorage.getItem(GEOCODE_CACHE_KEY);
+        const rawCache = window.sessionStorage.getItem(GEOCODE_CACHE_KEY);
         if (!rawCache) return {} satisfies GeocodeCache;
 
         const parsedCache = JSON.parse(rawCache) as unknown;
@@ -174,7 +174,7 @@ function readGeocodeCache() {
 
 function writeGeocodeCache(cache: GeocodeCache) {
     try {
-        window.localStorage.setItem(GEOCODE_CACHE_KEY, JSON.stringify(cache));
+        window.sessionStorage.setItem(GEOCODE_CACHE_KEY, JSON.stringify(cache));
     } catch {
         // Mapping still works when storage is unavailable; it simply cannot reuse results.
     }
@@ -191,12 +191,9 @@ async function geocodeLocation(query: string, signal: AbortSignal) {
         navigator.language?.toLowerCase() || "en",
     );
 
-    if (NOMINATIM_CONTACT_EMAIL) {
-        url.searchParams.set("email", NOMINATIM_CONTACT_EMAIL);
-    }
-
     const response = await fetch(url, {
         signal,
+        credentials: "omit",
         headers: { Accept: "application/json" },
     });
 
@@ -303,10 +300,52 @@ function formatAppliedDate(value: string | null) {
     }).format(date);
 }
 
-export function ApplicationMap({
+export function ApplicationMap({ applications, onViewApplication }: ApplicationMapProps) {
+    const [approved, setApproved] = useState<Set<string> | null>(null);
+    const places = useMemo(() => {
+        const unique = new Map<string, string>();
+        for (const application of applications) {
+            const place = getLocationQuery(application.location);
+            if (place) unique.set(place.key, place.query);
+        }
+        return [...unique.values()].sort();
+    }, [applications]);
+    // A later data refresh must not silently authorize a new place.
+    const included = useMemo(() => applications.filter(application => {
+        const place = getLocationQuery(application.location);
+        return place && approved?.has(place.query);
+    }), [applications, approved]);
+
+    if (approved && included.length) {
+        return <ActiveApplicationMap applications={included} onViewApplication={onViewApplication}
+            onClose={() => setApproved(null)} />;
+    }
+
+    return <section className="application-map-panel">
+        <h2><AppIcon name="location" size={16} /> Application Map</h2>
+        {places.length === 0 ? <p>Add a city or region to an application to map it.</p> :
+            <form className="map-permission" onSubmit={(event) => {
+                event.preventDefault();
+                setApproved(new Set(new FormData(event.currentTarget).getAll("place").map(String)));
+            }}>
+                <p>Choose public cities or regions only. Loading the map lets OpenStreetMap receive your IP address, map area and selected place names for lookup. Leave private or identifying details unchecked. Results are cached in this tab.</p>
+                <fieldset>
+                    <legend>Places to share</legend>
+                    <div>{places.map(place => <label key={place}>
+                        <input type="checkbox" name="place" value={place} /> {place}
+                    </label>)}</div>
+                </fieldset>
+                {approved && <p role="status">Choose at least one place to load the map.</p>}
+                <button type="submit" className="secondary">Load selected places</button>
+            </form>}
+    </section>;
+}
+
+function ActiveApplicationMap({
     applications,
     onViewApplication,
-}: ApplicationMapProps) {
+    onClose,
+}: ApplicationMapProps & { onClose: () => void }) {
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
     const leafletRef = useRef<LeafletModule | null>(null);
     const mapRef = useRef<LeafletMapInstance | null>(null);
@@ -625,9 +664,10 @@ export function ApplicationMap({
                 Application Map
                 <InfoTooltip
                     label="Application map information"
-                    tooltip="Uses OpenStreetMap tiles and Nominatim geocoding. Remote, missing, and unresolved locations are not assigned fake coordinates."
+                    tooltip="Only applications in selected places are shown. Coordinates from OpenStreetMap are approximate."
                 />
             </h2>
+            <button type="button" className="secondary map-close" onClick={onClose}>Close map and choose places</button>
 
             {applications.length > 0 ? (
                 <div className="application-map-layout">

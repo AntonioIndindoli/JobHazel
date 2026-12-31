@@ -68,7 +68,7 @@ export function NotificationSettings({ token }: { token: string }) {
             {error && <><p role="alert" className="account-feedback error">{error}</p><button type="button" className="btn secondary" onClick={() => setReload((value) => value + 1)}>Retry</button></>}
         </> : <form onSubmit={(event) => void save(event)}>
             <fieldset disabled={busy} className="notification-fieldset">
-                {toggle("emailEnabled", "Email reminders", "Turn on task summaries and interview reminders.")}
+                {toggle("emailEnabled", "Email reminders", "Emails can include company names, roles, task titles and dates. These details may appear in inbox previews.")}
                 {toggle("upcomingTasks", "Upcoming tasks", preferences.delivery?.mode === "daily-digest-scheduled-interviews" ? "Include tasks due today and upcoming tasks in your daily summary." : "One reminder per due date, checked daily.")}
                 {toggle("overdueTasks", "Overdue tasks", preferences.delivery?.mode === "daily-digest-scheduled-interviews" ? "Include open overdue tasks in each daily summary until completed." : "One email after a task’s due day has passed.")}
                 {toggle("interviewReminders", "Interview reminders", "One reminder before each scheduled interview.")}

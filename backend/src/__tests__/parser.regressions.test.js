@@ -116,6 +116,19 @@ test("plain HTML remains a supported fallback", () => {
   assert.equal(parsed.parsedLocation, "Seattle, WA");
 });
 
+test("pasted or extension text prevents external retrieval and debug mode does not log it", async (t) => {
+  const resolve = t.mock.method(dns, "lookup", async () => []);
+  const get = t.mock.method(axios, "get", async () => ({}));
+  const info = t.mock.method(console, "info", () => {});
+  const result = await parseJobDescriptionWithFetch({
+    sourceUrl: "https://careers.example.com/job", rawText: "Engineer at Test Co", debug: true,
+  });
+  assert.equal(result.fetchResult.attempted, false);
+  assert.equal(resolve.mock.callCount(), 0);
+  assert.equal(get.mock.callCount(), 0);
+  assert.equal(info.mock.callCount(), 0);
+});
+
 test("URL-only import keeps identity through fetch and uses merged fields in final result", async (t) => {
   const original = "https://careers.example.com/job?jk=abc123&utm_source=email";
   t.mock.method(dns, "lookup", async () => [{ address: "93.184.216.34", family: 4 }]);

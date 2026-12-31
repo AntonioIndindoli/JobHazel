@@ -37,6 +37,29 @@
   padding: 16px;
 }
 
+.map-permission {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  font-size: 14px;
+}
+.map-permission p { max-width: 75ch; }
+.map-permission fieldset { min-width: 0; border: none; padding: 0; }
+.map-permission legend { font-weight: 650; }
+.map-permission fieldset > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  max-height: 12rem;
+  overflow: auto;
+  padding: 4px;
+}
+.map-permission label { display: flex; gap: 8px; align-items: center; min-height: 32px; overflow-wrap: anywhere; }
+.map-permission input[type=checkbox] { width: 18px; height: 18px; }
+.map-close { margin-bottom: 16px; }
+
 .source-quality-panel h2,
 .application-map-panel h2 {
   display: flex;

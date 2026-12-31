@@ -27,7 +27,7 @@ Health and account signup/login/recovery routes are public. Notification unsubsc
 | Tasks | `GET /tasks`, `POST /tasks`, `PATCH /tasks/:id`, `PATCH /tasks/:id/complete`, `DELETE /tasks/:id` |
 | Task preferences | `GET /tasks/preferences`, `PATCH /tasks/preferences` |
 | Contacts | `GET /contacts`, `POST /contacts`, `GET /contacts/:id`, `PATCH /contacts/:id`, `DELETE /contacts/:id` |
-| Imports | `POST /imports/create-draft`, `GET /imports/:id`, `POST /imports/:id/convert` |
+| Imports | `POST /imports/create-draft`, `GET /imports/:id`, `POST /imports/:id/convert`, `DELETE /imports/drafts` |
 | Parser | `POST /parser/job-description` |
 | Resumes | `GET /resumes`, `GET /resumes/analytics`, `POST /resumes/uploads`, `POST /resumes/:id/complete`, `GET /resumes/:id/download-url`, `PATCH /resumes/:id`, `DELETE /resumes/:id` |
 | Notification preferences | `GET /notifications/preferences`, `PATCH /notifications/preferences` |

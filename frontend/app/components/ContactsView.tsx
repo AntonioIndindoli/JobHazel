@@ -179,7 +179,9 @@ export function ContactsView({ applications, contacts, createRequest, onSave, on
 
         {isFormOpen && <div className="drawer-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsFormOpen(false); }}><aside className="drawer contact-drawer" role="dialog" aria-modal="true" aria-labelledby="contact-form-title">
             <header className="drawer-header"><div><span className="eyebrow">Network</span><h2 id="contact-form-title">{editingId ? "Edit contact" : "Add contact"}</h2></div><button type="button" className="drawer-close" aria-label="Close" onClick={() => setIsFormOpen(false)}><AppIcon name="x" size={21} /></button></header>
-            <form onSubmit={submit} className="drawer-form"><div className="form-grid">
+            <form onSubmit={submit} className="drawer-form">
+                <p className="muted">Save only work details you’re allowed to use for your job search. Leave out sensitive information and private notes about others.</p>
+                <div className="form-grid">
                 <label className="field full"><span>Name *</span><input autoFocus value={form.name} onChange={(e) => setForm({...form, name:e.target.value})} placeholder="e.g. Maya Chen" /></label>
                 <label className="field"><span>Role</span><input value={form.role} onChange={(e) => setForm({...form, role:e.target.value})} placeholder="Senior recruiter" /></label>
                 <label className="field"><span>Relationship</span><select value={form.relationship} onChange={(e) => setForm({...form, relationship:e.target.value})}>{CONTACT_RELATIONSHIPS.map((item) => <option key={item} value={item}>{CONTACT_RELATIONSHIP_LABELS[item]}</option>)}</select></label>

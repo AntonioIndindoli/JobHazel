@@ -7,8 +7,32 @@ import {
   buildJobCapture,
   captureStorageKey,
   isStoredCapture,
+  latestCapture,
   selectCaptureKeysToRemove,
 } from "../dist/development/capture.js";
+
+test("pending captures skip other accounts, expired records and legacy records without an owner field", () => {
+  const capture = (captureId, createdAt) => ({ captureId, createdAt });
+  const entries = {
+    [captureStorageKey("old")]: { capture: capture("old", 6), expiresAt: 20 },
+    [captureStorageKey("expired")]: { capture: capture("expired", 5), ownerId: "A", expiresAt: 10 },
+    [captureStorageKey("b")]: { capture: capture("b", 4), ownerId: "B", expiresAt: 20 },
+    [captureStorageKey("a")]: { capture: capture("a", 3), ownerId: "A", expiresAt: 20 },
+  };
+  assert.equal(latestCapture(entries, "A", 10).key, captureStorageKey("a"));
+  assert.equal(latestCapture(entries, "B", 10).key, captureStorageKey("b"));
+  assert.equal(latestCapture(entries, "C", 10), null);
+  entries[captureStorageKey("unassigned")] = { capture: capture("unassigned", 7), ownerId: null, expiresAt: 20 };
+  assert.equal(latestCapture(entries, "C", 10).record.ownerId, null);
+});
+
+test("job capture rejects credential links and drops URL fragments before storage", () => {
+  const capture = sourceUrl => buildJobCapture({ sourceUrl, pageTitle: "", rawText: "" }, "capture");
+  for (const url of ["https://user:password@example.com/jobs", "https://example.com/?access_token=private", "https://example.com/?X-Amz-Signature=private"]) {
+    assert.throws(() => capture(url), /private access links/);
+  }
+  assert.equal(capture("https://example.com/job?id=9#personal").sourceUrl, "https://example.com/job?id=9");
+});
 
 test("buildJobCapture derives the domain and keeps selected text", () => {
   const capture = buildJobCapture(

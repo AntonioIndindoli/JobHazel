@@ -9,6 +9,7 @@ import {
 import type { CaptureWarning } from "./protocol.js";
 import { readPageContext, type PageContextResult } from "./page-context.js";
 import { fillApplication, normalizeProfile } from "./autofill.js";
+import { readSession } from "./api.js";
 
 const FEEDBACK_DURATION_MS = 8_000;
 const autofillTabs = new Set<number>();
@@ -55,6 +56,7 @@ async function captureTab(tab: chrome.tabs.Tab): Promise<CaptureResult> {
     if (tab.url && !/^https?:\/\//i.test(tab.url)) {
       throw new CaptureError("UNSUPPORTED_PAGE", "JobHazel can capture only HTTP and HTTPS job postings. Open a posting and try again.");
     }
+    const ownerId = (await readSession())?.user.id ?? null;
     let injection: chrome.scripting.InjectionResult<PageContextResult>[];
     try {
       injection = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readPageContext });
@@ -70,7 +72,7 @@ async function captureTab(tab: chrome.tabs.Tab): Promise<CaptureResult> {
     if ("error" in context) throw new CaptureError("CAPTURE_FAILED", context.error);
 
     const capture = buildJobCapture(context, crypto.randomUUID());
-    const record: StoredCapture = { capture, expiresAt: capture.createdAt + CAPTURE_TTL_MS };
+    const record: StoredCapture = { capture, ownerId, expiresAt: capture.createdAt + CAPTURE_TTL_MS };
     await pruneCaptureStorage(capture.createdAt, 1);
     await chrome.storage.session.set({ [captureStorageKey(capture.captureId)]: record });
     const feedback = successFeedback(capture.warnings);
